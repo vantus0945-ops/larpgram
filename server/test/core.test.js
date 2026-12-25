@@ -196,3 +196,62 @@ test('the owner gives marks, and nobody else does', async () => {
   await call('/mark', { names: ['monk'], mark: 'telegram' }, owner)
   assert.equal((await badges()).monk, 'telegram')
 })
+
+test('a second device is linked by a code and shares the look', async () => {
+  const { call, login } = hub()
+  const phone = await login('alice')
+  await login('bob')
+  assert.equal((await call('/state', null, phone)).linked, false)
+  const { code } = await call('/link', { state: 'QUFB' }, phone)
+  assert.match(code, /^[A-Z2-9]{8}$/)
+  assert.equal((await call('/link/claim', { code, names: ['bob'] })).error, 'other_account')
+  assert.equal((await call('/link/claim', { code: 'AAAAAAAA', names: ['alice'] })).status, 401)
+  assert.equal((await call('/link/claim', { code, names: ['alice'] }, null, now + 700)).status, 401)
+  const mac = (await call('/link/claim', { code: ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`, names: ['alicia', 'alice'] })).token
+  assert.equal((await call('/link/claim', { code, names: ['alice'] })).status, 401)
+  // The first device stays signed in.
+  assert.equal((await call('/status', null, phone)).status, 200)
+  assert.deepEqual(await call('/state', null, mac), { status: 200, linked: true, devices: 2, version: 1, state: 'QUFB' })
+  assert.equal((await call('/state', { version: 1, state: 'QkJC' }, mac)).version, 2)
+  assert.equal((await call('/state', { version: 1, state: 'Q0ND' }, phone)).status, 409)
+  assert.equal((await call('/state?v=1', null, phone)).state, 'QkJC')
+  assert.equal((await call('/state?v=2', null, phone)).state, null)
+  // A code for a third device does not undo what the two agreed on.
+  await call('/link', { state: 'RERE' }, phone)
+  assert.equal((await call('/state?v=1', null, mac)).state, 'QkJC')
+  await call('/unlink', {}, phone)
+  assert.equal((await call('/state', null, mac)).status, 401)
+  assert.equal((await call('/state', null, phone)).linked, false)
+  assert.equal((await call('/state', { version: 2, state: 'QUFB' }, phone)).status, 409)
+})
+
+test('nobody else sees the look, and a new owner of the name does not get it', async () => {
+  const { call, login } = hub()
+  const first = await login('alice')
+  const other = await login('bob')
+  await call('/link', { state: 'QUFB' }, first)
+  assert.equal((await call('/state', null, other)).state, null)
+  assert.ok(!JSON.stringify(await call('/profiles', { ids: ['alice'] }, other)).includes('QUFB'))
+  const next = await login('alice')
+  assert.equal((await call('/state', null, next)).state, null)
+  for (let i = 0; i < 25; i++) await call('/link/claim', { code: 'AAAAAAAA', names: ['alice'] })
+  assert.equal((await call('/link/claim', { code: 'AAAAAAAA', names: ['alice'] })).status, 429)
+})
+
+test('every linked device gets a gift once', async () => {
+  const { call, login } = hub()
+  const phone = await login('alice')
+  const friend = await login('bob')
+  const { code } = await call('/link', { state: 'QUFB' }, phone)
+  const mac = (await call('/link/claim', { code, names: ['alice'] })).token
+  await call('/send', { id: 'event-0001', to: 'alice', payload: { grams: 1 } }, friend)
+  const ack = { events: [{ id: 'event-0001', from: 'bob' }] }
+  await call('/ack', ack, phone)
+  await call('/ack', ack, friend)
+  assert.equal((await call('/inbox', null, phone)).events.length, 0)
+  assert.equal((await call('/inbox', null, mac)).events.length, 1)
+  await call('/ack', ack, mac)
+  assert.equal((await call('/inbox', null, mac)).events.length, 0)
+  assert.equal((await call('/send', { id: 'event-0001', to: 'alice', payload: { grams: 1 } }, friend)).delivered, true)
+  assert.equal((await call('/inbox', null, mac)).events.length, 0)
+})
