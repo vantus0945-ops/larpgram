@@ -1,4 +1,4 @@
-"""Draws the three marks of the mod as animated .tgs. Preview with the app's own renderer: node preview.mjs"""
+"""Draws the marks of the mod as animated .tgs. Preview with the app's own renderer: node preview.mjs"""
 import gzip, json, math
 
 S, C, LEN = 512, 256, 180
@@ -140,13 +140,25 @@ def owner():
     return [twinkle(C + 6, 82, 70, '#FFB81F', 112), twinkle(446, 172, 54, '#FFB81F', 130), twinkle(66, 172, 48, '#FFB81F', 94),
             group(crown, p=hop, a=(C, 446), s=squash, r=tilt)]
 
+def telegram():
+    """People who work on Telegram: a star on a violet seal, far from Telegram's own blue tick and plane."""
+    base = [sh(turning_seal(246, 25, 4, 74)), grad(['#8B5CFF', '#3B1FA8'], [C, 10], [C, 502])]
+    face = [sh(turning_seal(220, 22, 4, 74)), sweep(96, 142), grad(['#FFFFFF'] * 2, [200, 90], [200, 330], [0.5, 0], radial=True), grad(['#B79BFF', '#8257F5', '#5A34D6'], [C, 37], [C, 475])]
+    five = poly([(C + r * math.sin(k * math.pi / 5), C - r * math.cos(k * math.pi / 5)) for k in range(10) for r in [122 if k % 2 == 0 else 60]])
+    pop = keys([(0, [100, 100]), (12, [60, 60]), (44, [118, 118]), (60, [95, 95]), (74, [100, 100]), (180, [100, 100])])
+    spin = keys([(0, 0), (12, -30), (52, 80), (74, 72), (180, 72)])
+    mark = lambda c, o, dy: group([sh(five), fl(c, o), line(c, 26, o)], p=(C, C + 6 + dy), a=(C, C), s=pop, r=spin)
+    body = keys([(0, [100, 100]), (12, [92, 92]), (40, [104, 104]), (58, [99, 99]), (72, [100, 100]), (180, [100, 100])])
+    return [twinkle(424, 96, 66, '#8F6BFF', 112), twinkle(96, 408, 46, '#8F6BFF', 128),
+            group([mark('#FFFFFF', 100, 0), mark('#2A1480', 40, 14), group(face), group(base)], p=(C, C), a=(C, C), s=body)]
+
 def lottie(name, shapes):
     layer = {'ddd': 0, 'ind': 1, 'ty': 4, 'nm': name, 'sr': 1, 'ao': 0, 'ip': 0, 'op': LEN, 'st': 0, 'bm': 0, 'shapes': shapes,
              'ks': {'o': st(100), 'r': st(0), 'p': st([C, C, 0]), 'a': st([C, C, 0]), 's': st([100, 100, 100])}}
     return {'tgs': 1, 'v': '5.5.2', 'fr': 60, 'ip': 0, 'op': LEN, 'w': S, 'h': S, 'nm': name, 'ddd': 0, 'assets': [], 'layers': [layer]}
 
 if __name__ == '__main__':
-    for f in (member, supporter, owner):
+    for f in (member, supporter, owner, telegram):
         data = gzip.compress(json.dumps(lottie(f.__name__, f()), separators=(',', ':')).encode(), 9, mtime=0)
         open(f.__name__ + '.tgs', 'wb').write(data)
         print(f.__name__, len(data), 'bytes')

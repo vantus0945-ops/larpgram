@@ -11,8 +11,15 @@ CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS claims (hash TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL, ip TEXT NOT NULL, date INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS events (id TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, date INTEGER NOT NULL, payload TEXT, PRIMARY KEY (sender, id));
 CREATE TABLE IF NOT EXISTS bans (name TEXT PRIMARY KEY, person TEXT NOT NULL, reason TEXT NOT NULL, date INTEGER NOT NULL, until INTEGER NOT NULL, appeal TEXT);
+CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, person TEXT NOT NULL, mark TEXT NOT NULL, date INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS inbox ON events (recipient, date);
 `
+
+// Given by hand by the owner. They are only pictures: rights come from OWNER_NAME alone.
+const MARKS = ['supporter', 'owner', 'telegram']
+// People who work on Telegram, by their public usernames. The mark says so and that they have nothing to do with the mod,
+// so it is the only one that shows without the person having the mod. The owner can take it off or give it to others.
+const TEAM = ['monk', 'levlam', 'preston', 'drklo', 'laktyushin']
 
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('')
 
@@ -76,9 +83,12 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
   if (!session) return fail(401, 'bad_session')
   const me = session.user
   const isOwner = !!env.OWNER_NAME && me === env.OWNER_NAME
-  const badge = (row) => {
+  // An empty mark takes the person off TEAM.
+  const marks = () => new Map([...TEAM.map((name) => [name, 'telegram']), ...sql('SELECT name, mark FROM marks').map((row) => [row.name, row.mark])])
+  const badge = (row, given = marks()) => {
     if (!row.badge) return null
     if (env.OWNER_NAME && row.id === env.OWNER_NAME) return 'owner'
+    if (given.get(row.id)) return given.get(row.id)
     return row.supporter ? 'supporter' : 'member'
   }
 
@@ -123,6 +133,31 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
       sql('DELETE FROM bans WHERE person = ?', body.person)
       return reply({ ok: true })
     }
+    case 'GET /marks': {
+      if (!isOwner) return fail(403, 'owner_only')
+      const people = new Map(TEAM.map((name) => [name, 'telegram']))
+      for (const row of sql('SELECT name, person, mark FROM marks ORDER BY date')) {
+        people.delete(row.name)
+        if (row.mark) people.set(row.person, row.mark)
+      }
+      return reply({ marks: [...people].map(([person, mark]) => ({ person, mark })).reverse() })
+    }
+    case 'POST /mark': {
+      if (!isOwner) return fail(403, 'owner_only')
+      const names = Array.isArray(body.names) ? [...new Set(body.names.filter(isId))].slice(0, 20) : []
+      if (!names.length || (body.mark !== '' && !MARKS.includes(body.mark))) return fail(400, 'bad_mark')
+      if (names.includes(me)) return fail(400, 'owner')
+      for (const name of names) {
+        // Also the names this person had when the mark was given.
+        for (const row of sql('SELECT person FROM marks WHERE name = ?', name)) sql('DELETE FROM marks WHERE person = ?', row.person)
+        sql('DELETE FROM marks WHERE person = ?', name)
+      }
+      for (const name of names) {
+        if (body.mark || TEAM.includes(name)) sql('INSERT OR REPLACE INTO marks VALUES (?, ?, ?, ?)', name, names[0], body.mark, now)
+        sql('UPDATE users SET version = version + 1 WHERE id = ?', name)
+      }
+      return reply({ ok: true })
+    }
     case 'POST /profile': {
       // Saying no takes everything of theirs off the server.
       if (body.consent !== true) {
@@ -138,13 +173,19 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
     case 'GET /badges': {
       // The whole list, so that nobody has to tell us whom they talk to.
       const rows = sql('SELECT id, badge, supporter FROM users WHERE badge = 1 AND consent = 1 LIMIT 20000')
-      return reply({ badges: Object.fromEntries(rows.map((row) => [row.id, badge(row)])) })
+      const given = marks()
+      // Whoever has the mod decides about the mark, the team of Telegram too.
+      const hidden = new Set(sql('SELECT id FROM users WHERE badge = 0 AND consent = 1').map((row) => row.id))
+      const badges = Object.fromEntries([...given].filter(([name, mark]) => mark === 'telegram' && !hidden.has(name)))
+      for (const row of rows) badges[row.id] = badge(row, given)
+      return reply({ badges })
     }
     case 'POST /profiles': {
       const ids = Array.isArray(body.ids) ? body.ids.filter(isId).slice(0, LIMITS.ids) : []
       if (!sql('SELECT consent FROM users WHERE id = ?', me)[0]?.consent || !ids.length) return reply({ profiles: [] })
+      const given = marks()
       const rows = sql(`SELECT * FROM users WHERE consent = 1 AND id IN (${ids.map(() => '?').join(',')})`, ...ids)
-      return reply({ profiles: rows.map((row) => ({ id: row.id, version: row.version, badge: badge(row), profile: body.known?.[row.id] === row.version ? null : JSON.parse(row.profile ?? '{}') })) })
+      return reply({ profiles: rows.map((row) => ({ id: row.id, version: row.version, badge: badge(row, given), profile: body.known?.[row.id] === row.version ? null : JSON.parse(row.profile ?? '{}') })) })
     }
     case 'POST /send': {
       const { id, to, payload } = body
