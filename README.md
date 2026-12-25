@@ -2,7 +2,7 @@
 
 Неофициальный мод Telegram для iPhone. Сделан на открытом коде [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) 13.5 и с Telegram никак не связан.
 
-**Деньги, подарки, Premium и галочки в моде ненастоящие.** Они существуют только на экране мода. Их нельзя продать, вывести или потратить. Не выдавай их за настоящие: за обман людей владелец мода банит.
+**Деньги, подарки, Premium и галочки в моде ненастоящие.** Они существуют только на экране мода. Их нельзя продать, вывести или потратить.
 
 *Unofficial Telegram-iOS mod. All balances, gifts, Premium and badges it shows are fake and only visible inside the mod.*
 
