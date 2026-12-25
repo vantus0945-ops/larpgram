@@ -202,7 +202,7 @@ index 044aa755..071a62d4 100644
                      return .premium
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsBan.swift b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
 new file mode 100644
-index 00000000..edc4cec4
+index 00000000..2c2ba4de
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
 @@ -0,0 +1,174 @@
@@ -367,12 +367,12 @@ index 00000000..edc4cec4
 +}
 +
 +/// What the mark next to a name means, shown after a tap on it; nil when there is nothing to tell.
-+public func localVisualsMarkInfo(context: AccountContext, peerId: EnginePeer.Id, isOfficial: Bool) -> ViewController? {
-+    guard let text = LocalVisuals.shared.markText(peerId: peerId, isOfficial: isOfficial) else {
++public func localVisualsMarkInfo(context: AccountContext, peerId: EnginePeer.Id, mark: LocalVisuals.Mark) -> ViewController? {
++    guard let text = LocalVisuals.shared.markText(peerId: peerId, mark: mark) else {
 +        return nil
 +    }
 +    let content: UndoOverlayContent
-+    if !isOfficial, let file = LocalVisualsHub.shared.badgeFile(account: context.account, peerId: peerId) {
++    if mark == .mod, let file = LocalVisualsHub.shared.badgeFile(account: context.account, peerId: peerId) {
 +        content = .customEmoji(context: context, file: file, loop: true, title: nil, text: text, undoText: nil, customAction: nil)
 +    } else {
 +        content = .info(title: nil, text: text, timeout: nil, customUndoText: nil)
@@ -382,10 +382,10 @@ index 00000000..edc4cec4
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..08a5807d
+index 00000000..6adb0e1b
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1349 @@
+@@ -0,0 +1,1361 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -449,6 +449,7 @@ index 00000000..08a5807d
 +    case bans
 +    case addBan
 +    case connect
++    case modOwner
 +    case marks
 +    case addMark
 +    case marked(String)
@@ -593,6 +594,7 @@ index 00000000..08a5807d
 +        } else {
 +            add(7, .toggle(.badge, "Наша галочка", state.showsBadge != false))
 +        }
++        add(7, .value(.modOwner, "Владелец мода", "@\(LocalVisualsHub.ownerName)"))
 +        if isOwner {
 +            add(7, .button(.marks, "Выдать галочку", false))
 +            add(7, .button(.bans, "Баны", false))
@@ -679,7 +681,8 @@ index 00000000..08a5807d
 +
 +    addTabs()
 +
-+    add(6, .button(.clearAll, "Очистить всё оформление", true))
++    add(8, .button(.clearAll, "Очистить всё оформление", true))
++    add(8, .footer("Larpgram \(LocalVisualsUpdate.version)"))
 +    return entries
 +}
 +
@@ -1546,6 +1549,15 @@ index 00000000..08a5807d
 +            editBan(person)
 +        case .connect:
 +            presentLocalVisualsWelcome(context: context)
++        case .modOwner:
++            resolve(LocalVisualsHub.ownerName, apply: { peer in
++                Task { @MainActor in
++                    let mode: PeerInfoControllerMode = peer.id == peerId ? .myProfile : .generic
++                    if let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: mode, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
++                        pushImpl?(controller)
++                    }
++                }
++            })
 +        case .marks:
 +            pushImpl?(localVisualsController(context: context, page: .marks))
 +        case .addMark:
@@ -1955,10 +1967,10 @@ index c3f81b5f..30c16c90 100644
          }))
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..2fda2816
+index 00000000..fa69caf9
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
-@@ -0,0 +1,1653 @@
+@@ -0,0 +1,1679 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3007,16 +3019,27 @@ index 00000000..2fda2816
 +        return verification
 +    }
 +
++    /// The marks next to a name: the blue one of Telegram, the icon of a verifier and the badge of the mod.
++    public enum Mark {
++        case official
++        case verifier
++        case mod
++
++        public init(iconFileId: Int64) {
++            self = LocalVisualsHub.Badge.badge(fileId: iconFileId) != nil ? .mod : .verifier
++        }
++    }
++
 +    /// What a tap on the account's own mark says; nil for others' marks and without the visuals.
-+    public func markText(peerId: PeerId, isOfficial: Bool) -> String? {
-+        if !isOfficial, let badge = LocalVisualsHub.shared.badge(peerId) {
-+            return badge.text
++    public func markText(peerId: PeerId, mark: Mark) -> String? {
++        if mark == .mod {
++            return LocalVisualsHub.shared.badge(peerId)?.text
 +        }
 +        let state = self.state(peerId: peerId)
 +        guard state.isEnabled else {
 +            return nil
 +        }
-+        if isOfficial {
++        if mark == .official {
 +            return state.isVerified ? LocalVisuals.officialText : nil
 +        }
 +        return state.verification.flatMap { LocalVisuals.accountVerification($0).description }
@@ -3272,6 +3295,21 @@ index 00000000..2fda2816
 +        |> timeout(15.0, queue: Queue.mainQueue(), alternate: .single([]))
 +    }
 +
++    private static func hasCraftedModels(_ attributes: [StarGift.UniqueGift.Attribute]) -> Bool {
++        return attributes.contains(where: { attribute in
++            if case let .model(_, _, _, crafted) = attribute {
++                return crafted
++            }
++            return false
++        })
++    }
++
++    /// Not every collection has models that only crafting gives.
++    public func isCraftable(account: Account, giftId: Int64) -> Signal<Bool, NoError> {
++        return self.upgradeAttributes(account: account, giftId: giftId)
++        |> map(LocalVisuals.hasCraftedModels)
++    }
++
 +    /// Mirrors the server: the gifts are consumed either way, and the chance is the sum of theirs.
 +    func craft(account: Account, references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
 +        let peerId = account.peerId
@@ -3288,7 +3326,7 @@ index 00000000..2fda2816
 +        return self.upgradeAttributes(account: account, giftId: first.giftId)
 +        |> castError(CraftStarGiftError.self)
 +        |> mapToSignal { attributes -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> in
-+            guard let unique = LocalVisuals.makeUnique(giftId: first.giftId, title: first.title, total: first.availability.total, attributes: attributes, crafted: true, originalInfo: nil, owner: peerId) else {
++            guard LocalVisuals.hasCraftedModels(attributes), let unique = LocalVisuals.makeUnique(giftId: first.giftId, title: first.title, total: first.availability.total, attributes: attributes, crafted: true, originalInfo: nil, owner: peerId) else {
 +                return .fail(.unavailable)
 +            }
 +            let chance = uniques.reduce(0, { $0 + ($1.craftChancePermille ?? 0) })
@@ -3900,10 +3938,10 @@ index 00000000..fdad3960
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..d4ebc59e
+index 00000000..4181f8b5
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,831 @@
+@@ -0,0 +1,833 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3974,6 +4012,8 @@ index 00000000..d4ebc59e
 +    public static let shared = LocalVisualsHub()
 +
 +    private static let publishedURL = "https://larpgram-hub.dolonelinesss.workers.dev"
++    /// The owner of the mod, shown in its menu.
++    public static let ownerName = "dolonelinesss"
 +    /// Takes donations; empty until there is one.
 +    public static let botName = ""
 +
@@ -6004,10 +6044,10 @@ index 00000000..076d34df
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
 new file mode 100644
-index 00000000..b1597d2f
+index 00000000..317b6e92
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,304 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -6232,7 +6272,8 @@ index 00000000..b1597d2f
 +        if LocalVisualsHub.shared.profile(user.id)?.isPremium == true {
 +            result = result.withUpdatedFlags(result.flags.union(.isPremium))
 +        }
-+        if let badge = LocalVisualsHub.shared.badge(user) {
++        // Another mark stays; see `secondBadgeFileId`.
++        if let badge = LocalVisualsHub.shared.badge(user), user.verificationIconFileId == nil {
 +            result = result.withUpdatedVerificationIconFileId(badge.fileId)
 +        }
 +        return .user(result)
@@ -6270,25 +6311,64 @@ index 00000000..b1597d2f
 +        var state = State()
 +        state.isEnabled = true
 +        state.gifts = gifts
-+        return self.apply(value, state: state)
++        var result = self.apply(value, state: state)
++        if peerId != accountPeerId {
++            result.gifts = result.gifts.map(LocalVisuals.withoutOwnerActions)
++            result.filteredGifts = result.filteredGifts.map(LocalVisuals.withoutOwnerActions)
++        }
++        return result
++    }
++
++    /// The server sends neither the reference nor the dates and prices of the owner's actions with others' gifts,
++    /// and the gift screen offers pinning, transfer and crafting by them.
++    private static func withoutOwnerActions(_ gift: ProfileGiftsContext.State.StarGift) -> ProfileGiftsContext.State.StarGift {
++        guard self.isLocal(gift.reference) else {
++            return gift
++        }
++        return ProfileGiftsContext.State.StarGift(
++            gift: gift.gift,
++            reference: nil,
++            fromPeer: gift.fromPeer,
++            date: gift.date,
++            text: gift.text,
++            entities: gift.entities,
++            nameHidden: gift.nameHidden,
++            savedToProfile: gift.savedToProfile,
++            pinnedToTop: gift.pinnedToTop,
++            convertStars: nil,
++            canUpgrade: false,
++            canExportDate: nil,
++            upgradeStars: nil,
++            transferStars: nil,
++            canTransferDate: nil,
++            canResaleDate: nil,
++            collectionIds: gift.collectionIds,
++            prepaidUpgradeHash: nil,
++            upgradeSeparate: false,
++            dropOriginalDetailsStars: nil,
++            number: gift.number,
++            isRefunded: gift.isRefunded,
++            canCraftAt: nil
++        )
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..c39fc0ba
+index 00000000..8317b24b
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +import Foundation
 +import SwiftSignalKit
 +
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.1"
++    public static let version = "1.2"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
-+    private static let source = "https://api.github.com/repos/vantus0945-ops/larpgram/releases/latest"
++    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
++    private static let source = "https://github.com/vantus0945-ops/larpgram/releases/latest/download/version.json"
 +    private static let shownVersionKey = "LocalVisualsUpdate.version"
 +    private static let shownDateKey = "LocalVisualsUpdate.date"
 +
@@ -7528,6 +7608,21 @@ index d9913ba8..0332bd01 100644
      var flags: Int32 = 0
      if let _ = birthday {
          flags |= (1 << 0)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift
+index 066bb843..4d07f4ce 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift
+@@ -543,6 +543,10 @@ public extension EnginePeer {
+         return self._asPeer().verificationIconFileId
+     }
+     
++    var secondBadgeFileId: Int64? {
++        return self._asPeer().secondBadgeFileId
++    }
++    
+     var profileColor: PeerNameColor? {
+         return self._asPeer().profileColor
+     }
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/RequestUserPhotos.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/RequestUserPhotos.swift
 index 6f6b9503..221f3d2a 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/RequestUserPhotos.swift
@@ -7669,7 +7764,7 @@ index fd304674..8af6625e 100644
      
      public init(account: Account) {
 diff --git a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
-index ef64c4b8..5bb231bb 100644
+index ef64c4b8..914766e8 100644
 --- a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
 +++ b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
 @@ -160,7 +160,7 @@ public extension Peer {
@@ -7708,16 +7803,29 @@ index ef64c4b8..5bb231bb 100644
                  return nameColor
              } else {
                  return .preset(PeerNameColor(rawValue: Int32(self.id.id._internalGetInt64Value() % 7)))
-@@ -357,7 +357,7 @@ public extension Peer {
+@@ -357,7 +357,9 @@ public extension Peer {
      var verificationIconFileId: Int64? {
          switch self {
          case let user as TelegramUser:
 -            return user.verificationIconFileId
-+            return LocalVisualsHub.shared.badge(user)?.fileId ?? LocalVisuals.shared.verification(user.id)?.iconFileId ?? user.verificationIconFileId
++            // The badge of the mod never takes the place of another mark.
++            let badge = LocalVisualsHub.shared.badge(user)
++            return LocalVisuals.shared.verification(user.id)?.iconFileId ?? user.verificationIconFileId ?? badge?.fileId
          case let channel as TelegramChannel:
              return channel.verificationIconFileId
          default:
-@@ -368,7 +368,7 @@ public extension Peer {
+@@ -365,10 +367,18 @@ public extension Peer {
+         }
+     }
+     
++    /// The badge of the mod when `verificationIconFileId` is another mark: profiles have room for both.
++    var secondBadgeFileId: Int64? {
++        guard let user = self as? TelegramUser, let badge = LocalVisualsHub.shared.badge(user), self.verificationIconFileId != badge.fileId else {
++            return nil
++        }
++        return badge.fileId
++    }
++    
      var profileColor: PeerNameColor? {
          switch self {
          case let user as TelegramUser:
@@ -7726,7 +7834,7 @@ index ef64c4b8..5bb231bb 100644
          case let channel as TelegramChannel:
              return channel.profileColor
          default:
-@@ -385,7 +385,7 @@ public extension Peer {
+@@ -385,7 +395,7 @@ public extension Peer {
          }
          switch self {
          case let user as TelegramUser:
@@ -7735,7 +7843,7 @@ index ef64c4b8..5bb231bb 100644
          case let channel as TelegramChannel:
              return channel.profileColor
          default:
-@@ -404,7 +404,7 @@ public extension Peer {
+@@ -404,7 +414,7 @@ public extension Peer {
      var emojiStatus: PeerEmojiStatus? {
          switch self {
          case let user as TelegramUser:
@@ -7744,7 +7852,7 @@ index ef64c4b8..5bb231bb 100644
          case let channel as TelegramChannel:
              return channel.emojiStatus
          default:
-@@ -415,7 +415,7 @@ public extension Peer {
+@@ -415,7 +425,7 @@ public extension Peer {
      var backgroundEmojiId: Int64? {
          switch self {
          case let user as TelegramUser:
@@ -7753,7 +7861,7 @@ index ef64c4b8..5bb231bb 100644
          case let channel as TelegramChannel:
              return channel.backgroundEmojiId
          default:
-@@ -434,7 +434,7 @@ public extension Peer {
+@@ -434,7 +444,7 @@ public extension Peer {
          }
          switch self {
          case let user as TelegramUser:
@@ -7850,10 +7958,29 @@ index 371f5505..5f04664e 100644
          buyStarGiftOnchainWithSigningAccess(context: context, uniqueGift: uniqueGift, recipientPeerId: recipientPeerId, acceptedPrice: acceptedPrice, skipConfirmation: skipConfirmation, message: message, getController: getController, updateProgress: updateProgress, updateIsBalanceVisible: updateIsBalanceVisible, completion: completion)
      })
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
-index a6a0e889..621ee8da 100644
+index a6a0e889..726f29aa 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift
-@@ -1184,9 +1184,10 @@ private final class GiftViewSheetContent: CombinedComponent {
+@@ -450,6 +450,10 @@ private final class GiftViewSheetContent: CombinedComponent {
+         var scheduledUpgradeCommit = false
+         
+         let levelsDisposable = MetaDisposable()
++        
++        private var craftableGifts: [Int64: Bool] = [:]
++        private var craftableLoadingId: Int64?
++        private let craftableDisposable = MetaDisposable()
+         var nextGiftToUpgrade: ProfileGiftsContext.State.StarGift?
+         
+         var giftVariantsDisposable = MetaDisposable()
+@@ -712,6 +716,7 @@ private final class GiftViewSheetContent: CombinedComponent {
+             self.disposable?.dispose()
+             self.upgradePreviewDisposable.dispose()
+             self.upgradePreviewTimer?.invalidate()
++            self.craftableDisposable.dispose()
+             self.upgradeFormDisposable?.dispose()
+             self.upgradeDisposable?.dispose()
+             self.buyFormDisposable?.dispose()
+@@ -1184,9 +1189,10 @@ private final class GiftViewSheetContent: CombinedComponent {
          }
          
          func convertToStars() {
@@ -7865,7 +7992,58 @@ index a6a0e889..621ee8da 100644
              
              let configuration = GiftConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
              let starsConvertMaxDate = arguments.date + configuration.convertToStarsPeriod
-@@ -2888,7 +2889,7 @@ private final class GiftViewSheetContent: CombinedComponent {
+@@ -1761,6 +1767,41 @@ private final class GiftViewSheetContent: CombinedComponent {
+             controller.present(alertController, in: .window(.root))
+         }
+         
++        /// Only for the account's own gifts of the collections that can be crafted; false until that is known.
++        var canCraft: Bool {
++            guard let arguments = self.subject.arguments, arguments.canCraftDate != nil, case let .unique(gift) = arguments.gift else {
++                return false
++            }
++            let accountPeerId = self.context.account.peerId
++            var isOwn = false
++            if case let .peerId(ownerPeerId) = gift.owner, ownerPeerId == accountPeerId {
++                isOwn = true
++            } else if case let .profileGift(peerId, _) = self.subject, peerId == accountPeerId {
++                isOwn = true
++            }
++            guard isOwn else {
++                return false
++            }
++            let giftId = gift.giftId
++            if let value = self.craftableGifts[giftId] {
++                return value
++            }
++            if self.craftableLoadingId != giftId {
++                self.craftableLoadingId = giftId
++                self.craftableDisposable.set((LocalVisuals.shared.isCraftable(account: self.context.account, giftId: giftId)
++                |> deliverOnMainQueue).start(next: { [weak self] value in
++                    guard let self else {
++                        return
++                    }
++                    self.craftableGifts[giftId] = value
++                    if value {
++                        self.updated(transition: .immediate)
++                    }
++                }))
++            }
++            return false
++        }
++        
+         func craftGift() {
+             guard let arguments = self.subject.arguments, let controller = self.getController() as? GiftViewScreen, case let .unique(gift) = arguments.gift else {
+                 return
+@@ -2587,7 +2628,7 @@ private final class GiftViewSheetContent: CombinedComponent {
+                     })))
+                 }
+                           
+-                if let _ = arguments.canCraftDate {
++                if self.canCraft {
+                     items.append(.action(ContextMenuActionItem(text: presentationData.strings.Gift_View_Context_Craft, icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Premium/Craft/Craft"), color: theme.contextMenu.primaryColor)
+                     }, action: { [weak self] c, _ in
+@@ -2888,7 +2929,7 @@ private final class GiftViewSheetContent: CombinedComponent {
                          return
                      }
                      
@@ -7874,7 +8052,16 @@ index a6a0e889..621ee8da 100644
                          // The purchase is only sent: the "purchase sent" toast already says the gift arrives once the
                          // network confirms it, so there is nothing to celebrate or navigate to yet.
                          controller.onchainPurchaseSent?(uniqueGift)
-@@ -7301,7 +7302,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
+@@ -6597,7 +6638,7 @@ private final class GiftViewSheetContent: CombinedComponent {
+             
+             var rightControlItems: [GlassControlGroupComponent.Item] = []
+             if uniqueGift != nil && !showWearPreview && !isDismantled {
+-                if let _ = component.subject.arguments?.canCraftDate {
++                if state.canCraft {
+                     rightControlItems.append(GlassControlGroupComponent.Item(
+                         id: AnyHashable("craft"),
+                         content: .icon("Premium/Craft"),
+@@ -7301,7 +7342,7 @@ public class GiftViewScreen: ViewControllerComponentContainer {
                              if message.author?.id != message.id.peerId {
                                  incoming = true
                              }
@@ -8011,59 +8198,132 @@ index 31b6b81c..efc56830 100644
                  context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
                  status,
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
-index e0f1b153..b2e3b01c 100644
+index e0f1b153..f9e843e0 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
-@@ -254,6 +254,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -144,6 +144,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+     let titleExpandedVerifiedIconView: ComponentHostView<Empty>
+     var titleExpandedVerifiedIconSize: CGSize?
+     
++    /// The badge of the mod, left of the verifier's icon.
++    let titleSecondBadgeView: ComponentHostView<Empty>
++    let titleExpandedSecondBadgeView: ComponentHostView<Empty>
++    var secondBadgeSize = CGSize()
++    var titleExpandedSecondBadgeSize = CGSize()
++    
+     let titleStatusIconView: ComponentHostView<Empty>
+     var statusIconSize: CGSize?
+     let titleExpandedStatusIconView: ComponentHostView<Empty>
+@@ -254,6 +260,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
      var displaySavedMusic: (() -> Void)?
      var openWallet: (() -> Void)?
      
-+    /// A tap on a verification mark; true for the official one.
-+    var displayVerificationInfo: ((Bool) -> Void)?
++    /// A tap on a mark next to the name.
++    var displayVerificationInfo: ((LocalVisuals.Mark) -> Void)?
      var displayPremiumIntro: ((UIView, PeerEmojiStatus?, Signal<(TelegramMediaFile, LoadedStickerPack)?, NoError>, Bool) -> Void)?
      var displayStatusPremiumIntro: (() -> Void)?
      var displayUniqueGiftInfo: ((UIView, String) -> Void)?
-@@ -1046,6 +1048,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -326,6 +334,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         self.titleExpandedVerifiedIconView = ComponentHostView<Empty>()
+         self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.titleExpandedVerifiedIconView)
+         
++        self.titleSecondBadgeView = ComponentHostView<Empty>()
++        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.titleSecondBadgeView)
++        self.titleExpandedSecondBadgeView = ComponentHostView<Empty>()
++        self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.titleExpandedSecondBadgeView)
++        
+         self.titleStatusIconView = ComponentHostView<Empty>()
+         self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.titleStatusIconView)
+         
+@@ -1046,6 +1059,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                          }
                          if case .premium = strongSelf.currentCredibilityIcon {
                              strongSelf.displayPremiumIntro?(strongSelf.titleCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), false)
 +                        } else if case .verified = strongSelf.currentCredibilityIcon {
-+                            strongSelf.displayVerificationInfo?(true)
++                            strongSelf.displayVerificationInfo?(.official)
                          }
                      }
                  )),
-@@ -1068,6 +1072,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -1068,6 +1083,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                          }
                          if case .premium = strongSelf.currentCredibilityIcon {
                              strongSelf.displayPremiumIntro?(strongSelf.titleExpandedCredibilityIconView, currentEmojiStatus, strongSelf.emojiStatusFileAndPackTitle.get(), true)
 +                        } else if case .verified = strongSelf.currentCredibilityIcon {
-+                            strongSelf.displayVerificationInfo?(true)
++                            strongSelf.displayVerificationInfo?(.official)
                          }
                      }
                  )),
-@@ -1209,7 +1215,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -1209,7 +1226,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                      content: emojiRegularStatusContent,
                      isVisibleForAnimations: true,
                      useSharedAnimation: true,
 -                    action: nil,
 +                    action: { [weak self] in
-+                        self?.displayVerificationInfo?(false)
++                        if let fileId = peer?.verificationIconFileId {
++                            self?.displayVerificationInfo?(LocalVisuals.Mark(iconFileId: fileId))
++                        }
 +                    },
                      emojiFileUpdated: nil
                  )),
                  environment: {},
-@@ -1224,7 +1232,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -1224,7 +1245,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                      content: emojiExpandedStatusContent,
                      isVisibleForAnimations: true,
                      useSharedAnimation: true,
 -                    action: {}
 +                    action: { [weak self] in
-+                        self?.displayVerificationInfo?(false)
++                        if let fileId = peer?.verificationIconFileId {
++                            self?.displayVerificationInfo?(LocalVisuals.Mark(iconFileId: fileId))
++                        }
 +                    }
                  )),
                  environment: {},
                  containerSize: CGSize(width: 26.0, height: 26.0)
-@@ -2939,7 +2949,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -1232,6 +1257,28 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             
+             self.verifiedIconSize = iconSize
+             self.titleExpandedVerifiedIconSize = expandedIconSize
++            
++            let showSecondBadgeInfo: () -> Void = { [weak self] in
++                self?.displayVerificationInfo?(.mod)
++            }
++            let updateSecondBadge: (ComponentHostView<Empty>) -> CGSize = { view in
++                return view.update(
++                    transition: ComponentTransition(navigationTransition),
++                    component: AnyComponent(EmojiStatusComponent(
++                        context: self.context,
++                        animationCache: self.animationCache,
++                        animationRenderer: self.animationRenderer,
++                        content: peer?.secondBadgeFileId.flatMap { .animation(content: .customEmoji(fileId: $0), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever) } ?? .none,
++                        isVisibleForAnimations: true,
++                        useSharedAnimation: true,
++                        action: showSecondBadgeInfo
++                    )),
++                    environment: {},
++                    containerSize: CGSize(width: 26.0, height: 26.0)
++                )
++            }
++            self.secondBadgeSize = updateSecondBadge(self.titleSecondBadgeView)
++            self.titleExpandedSecondBadgeSize = updateSecondBadge(self.titleExpandedSecondBadgeView)
+         }
+         
+         self.expansionGlassTint = navigationContentsCanBeExpanded ? nil : headerButtonBackgroundColor
+@@ -1768,6 +1815,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 
+                 leftOffset = -verifiedIconSize.width - 4.0
+                 leftExpandedOffset = -titleExpandedVerifiedIconSize.width - 4.0
++                
++                if self.secondBadgeSize.width > 0.0 {
++                    titleHorizontalOffset += (self.secondBadgeSize.width + 4.0) / 2.0
++                    titleExpandedHorizontalOffset += self.titleExpandedSecondBadgeSize.width + 4.0
++                    
++                    transition.updateFrame(view: self.titleSecondBadgeView, frame: CGRect(origin: CGPoint(x: leftOffset - 4.0 - self.secondBadgeSize.width, y: floor((titleSize.height - self.secondBadgeSize.height) / 2.0)), size: self.secondBadgeSize))
++                    transition.updateFrame(view: self.titleExpandedSecondBadgeView, frame: CGRect(origin: CGPoint(x: leftExpandedOffset - 4.0 - self.titleExpandedSecondBadgeSize.width, y: floor((titleExpandedSize.height - self.titleExpandedSecondBadgeSize.height) / 2.0) + 1.0), size: self.titleExpandedSecondBadgeSize))
++                }
+             }
+            
+             transition.updateFrame(view: self.titleVerifiedIconView, frame: CGRect(origin: CGPoint(x: leftOffset, y: floor((titleSize.height - verifiedIconSize.height) / 2.0)), size: verifiedIconSize))
+@@ -2939,7 +2994,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
          
          if !(self.state?.isEditing ?? false) {
              switch self.currentCredibilityIcon {
@@ -8072,13 +8332,13 @@ index e0f1b153..b2e3b01c 100644
                  let iconFrame = self.titleCredibilityIconView.convert(self.titleCredibilityIconView.bounds, to: self.view)
                  let expandedIconFrame = self.titleExpandedCredibilityIconView.convert(self.titleExpandedCredibilityIconView.bounds, to: self.view)
                  if expandedIconFrame.contains(point) && self.isAvatarExpanded {
-@@ -2950,6 +2960,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+@@ -2950,6 +3005,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
              default:
                  break
              }
 +            if case .emojiStatus = self.currentVerifiedIcon {
-+                let iconView = self.isAvatarExpanded ? self.titleExpandedVerifiedIconView : self.titleVerifiedIconView
-+                if iconView.bounds.insetBy(dx: -4.0, dy: -8.0).contains(self.view.convert(point, to: iconView)) {
++                let iconViews = self.isAvatarExpanded ? [self.titleExpandedVerifiedIconView, self.titleExpandedSecondBadgeView] : [self.titleVerifiedIconView, self.titleSecondBadgeView]
++                for iconView in iconViews where iconView.bounds.width > 0.0 && iconView.bounds.insetBy(dx: -2.0, dy: -8.0).contains(self.view.convert(point, to: iconView)) {
 +                    return iconView.hitTest(CGPoint(x: iconView.bounds.midX, y: iconView.bounds.midY), with: event)
 +                }
 +            }
@@ -8111,15 +8371,15 @@ index 7dcf0dc0..ea848a0d 100644
              if !data.isContact, user.botInfo == nil {
                  items[currentPeerInfoSection]!.append(PeerInfoScreenActionItem(id: ItemAddToContacts, text: presentationData.strings.PeerInfo_AddToContacts, action: {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
-index 939eafa5..4dc7e89c 100644
+index 939eafa5..55a67d05 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 @@ -2227,6 +2227,13 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
              }
          }
          
-+        self.headerNode.displayVerificationInfo = { [weak self] isOfficial in
-+            guard let self, let info = localVisualsMarkInfo(context: self.context, peerId: self.peerId, isOfficial: isOfficial) else {
++        self.headerNode.displayVerificationInfo = { [weak self] mark in
++            guard let self, let info = localVisualsMarkInfo(context: self.context, peerId: self.peerId, mark: mark) else {
 +                return
 +            }
 +            self.controller?.present(info, in: .current)
@@ -8206,6 +8466,19 @@ index 91b084cd..4fcfbb0c 100644
      /// The round avatar's long press (slice 2c): report the profile photo or video, from the menu.
      case reportProfilePhoto
      /// A contact's edit mode (slice 3a): enter it (the bar's Edit), leave without saving (X), save (the checkmark), the
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
+index 69205eb3..4954e82d 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileContent.swift
+@@ -217,6 +217,8 @@ public struct ProfileSnapshot: Equatable {
+     public var emojiStatusFileId: Int64?
+     /// A verifier's icon, left of the name.
+     public var verificationIconFileId: Int64?
++    /// The badge of the mod, left of the verifier's icon.
++    public var secondBadgeFileId: Int64?
+     /// A bot's facts (slice 4a); nil for a user.
+     public var bot: ProfileBotSnapshot?
+     /// An own bot's edit rows' facts and its editable info (slice 4b); nil otherwise, the info nil until loaded.
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
 index a4540347..befdb81d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
@@ -8277,19 +8550,56 @@ index caa75eb6..a830971f 100644
              self.openReport()
          case .reportProfilePhoto:
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
-index 9981ee45..96502de2 100644
+index 9981ee45..41b4861c 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
-@@ -190,6 +190,8 @@ final class ProfileHeaderView: UIView {
+@@ -181,6 +181,7 @@ final class ProfileHeaderView: UIView {
+     /// three slots.
+     private let statusMark = ComponentView<Empty>()
+     private let verificationMark = ComponentView<Empty>()
++    private let secondBadgeMark = ComponentView<Empty>()
+     let statusLabel = ProfileTintText()
+     private let level = ComponentView<Empty>()
+     /// The colours last applied: a change under an animated transition is a theme update (a coloured profile's look
+@@ -190,6 +191,8 @@ final class ProfileHeaderView: UIView {
      private var statusColorTransition: ComponentTransition = .immediate
      /// The name's badge was tapped (a Premium star or an emoji status), with the badge's view.
      var onBadgeTap: ((UIView) -> Void)?
 +    /// Telegram's own mark (true) or a verifier's icon (false) was tapped.
-+    var onVerificationTap: ((Bool) -> Void)?
++    var onVerificationTap: ((LocalVisuals.Mark) -> Void)?
      var onLevelTap: (() -> Void)?
      var onStatusBadgeTap: (() -> Void)?
      /// A forum topic's subtitle pill (slice 5d): the group's chat.
-@@ -669,13 +671,15 @@ final class ProfileHeaderView: UIView {
+@@ -240,7 +243,7 @@ final class ProfileHeaderView: UIView {
+ 
+     /// The views beside the name and the status that move with them (the badge, the level).
+     var nameFollowers: [UIView] {
+-        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
++        return [self.secondBadgeMark.view, self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in
+             guard let view, !view.isHidden else {
+                 return nil
+             }
+@@ -252,7 +255,8 @@ final class ProfileHeaderView: UIView {
+     /// on the right the emoji status (6 pt after the name) and the credibility mark (4 pt after the status, or 6 after
+     /// the name).
+     static func markRooms(_ snapshot: ProfileSnapshot) -> (left: CGFloat, right: CGFloat) {
+-        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0
++        let leftCount = [snapshot.secondBadgeFileId, snapshot.verificationIconFileId].compactMap { $0 }.count
++        let left = CGFloat(leftCount) * (ProfileHeaderView.emojiStatusBadgeSize + 4.0)
+         var right: CGFloat = 0.0
+         if snapshot.emojiStatusFileId != nil {
+             right += ProfileHeaderView.badgeGap + ProfileHeaderView.emojiStatusBadgeSize
+@@ -654,7 +658,8 @@ final class ProfileHeaderView: UIView {
+         // The verifier's icon, 4 pt before the first line; the emoji status, 6 pt after the last.
+         let markSize = CGSize(width: ProfileHeaderView.emojiStatusBadgeSize, height: ProfileHeaderView.emojiStatusBadgeSize)
+         var credibilityMinX = lastLineMaxX + ProfileHeaderView.badgeGap
+-        for (mark, fileId, isStatus) in [(self.verificationMark, snapshot.verificationIconFileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
++        var leftMarkMaxX = firstLineMinX - 4.0
++        for (mark, fileId, isStatus) in [(self.verificationMark, snapshot.verificationIconFileId, false), (self.secondBadgeMark, snapshot.secondBadgeFileId, false), (self.statusMark, snapshot.emojiStatusFileId, true)] {
+             guard let fileId else {
+                 mark.view?.isHidden = true
+                 continue
+@@ -669,13 +674,15 @@ final class ProfileHeaderView: UIView {
                      size: markSize,
                      isVisibleForAnimations: true,
                      useSharedAnimation: true,
@@ -8302,22 +8612,53 @@ index 9981ee45..96502de2 100644
                          self.onBadgeTap?(view)
 -                    } : nil
 +                    } : { [weak self] in
-+                        self?.onVerificationTap?(false)
++                        self?.onVerificationTap?(LocalVisuals.Mark(iconFileId: fileId))
 +                    }
                  )),
                  environment: {},
                  containerSize: markSize
-@@ -737,7 +741,9 @@ final class ProfileHeaderView: UIView {
+@@ -690,7 +697,8 @@ final class ProfileHeaderView: UIView {
+                     frame = CGRect(x: lastLineMaxX + ProfileHeaderView.badgeGap, y: lastLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
+                     credibilityMinX = frame.maxX + 4.0
+                 } else {
+-                    frame = CGRect(x: firstLineMinX - 4.0 - markSize.width, y: firstLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
++                    frame = CGRect(x: leftMarkMaxX - markSize.width, y: firstLineCenterY - markSize.height / 2.0, width: markSize.width, height: markSize.height)
++                    leftMarkMaxX = frame.minX - 4.0
+                 }
+                 view.transform = .identity
+                 view.alpha = 1.0
+@@ -737,7 +745,9 @@ final class ProfileHeaderView: UIView {
                              return
                          }
                          self.onBadgeTap?(badgeView)
 -                    } : nil
 +                    } : (badge == .verified ? { [weak self] in
-+                        self?.onVerificationTap?(true)
++                        self?.onVerificationTap?(.official)
 +                    } : nil)
                  )),
                  environment: {},
                  containerSize: CGSize(width: 120.0, height: badgeSize)
+@@ -1032,7 +1042,7 @@ final class ProfileHeaderView: UIView {
+         writer.center(self.titleLineLabel, CGPoint(x: rest.bandMidX + titles.titleShift - titles.nameCenter.x + nameSize.width / 2.0, y: nameSize.height / 2.0))
+         writer.transform(self.titleLineLabel, CGAffineTransform(scaleX: titles.titleLineScale, y: titles.titleLineScale))
+         writer.alpha(self.titleLineLabel, titles.titleLineAlpha)
+-        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {
++        for view in [self.secondBadgeMark.view, self.verificationMark.view, self.statusMark.view, self.badge.view] {
+             guard let view, let markRest = rest.markCenters[ObjectIdentifier(view)] else {
+                 continue
+             }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift
+index d018ae64..05a28bea 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSavedMessagesSnapshotAdapter.swift
+@@ -91,6 +91,7 @@ extension ProfileSnapshot {
+         self.savedMessagesTitle = titleKind
+         self.emojiStatusFileId = badges.emojiStatusFileId
+         self.verificationIconFileId = badges.verificationIconFileId
++        self.secondBadgeFileId = headerPeer?.secondBadgeFileId
+         self.canEdit = false
+     }
+ }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
 index a1e90cd2..46b48fce 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift
@@ -8340,7 +8681,7 @@ index a1e90cd2..46b48fce 100644
          selection.updated = { [weak self] transition in
              self?.pageView?.relayout(transition: transition)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
-index 2ed1688f..23e4e7ca 100644
+index 2ed1688f..dd72413a 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 @@ -32,6 +32,7 @@ import PeerInfoAvatarListNode
@@ -8355,8 +8696,8 @@ index 2ed1688f..23e4e7ca 100644
              self.headerView.onLevelTap = { [weak self] in
                  self?.controller?.actionRouter.perform(.openLevelInfo, source: .none)
              }
-+            self.headerView.onVerificationTap = { [weak self] isOfficial in
-+                guard let self, let controller = self.controller, let peerId = self.component?.data?.peer?.id, let info = localVisualsMarkInfo(context: controller.context, peerId: peerId, isOfficial: isOfficial) else {
++            self.headerView.onVerificationTap = { [weak self] mark in
++                guard let self, let controller = self.controller, let peerId = self.component?.data?.peer?.id, let info = localVisualsMarkInfo(context: controller.context, peerId: peerId, mark: mark) else {
 +                    return
 +                }
 +                controller.present(info, in: .current)
@@ -8378,6 +8719,32 @@ index 2ed1688f..23e4e7ca 100644
                      return
                  }
              case .stop:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenInitialData.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenInitialData.swift
+index 8a80244e..47c30238 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenInitialData.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenInitialData.swift
+@@ -105,6 +105,9 @@ final class ProfileScreenInitialData {
+         if let fileId = peer.verificationIconFileId {
+             fileIds.append(fileId)
+         }
++        if let fileId = peer.secondBadgeFileId {
++            fileIds.append(fileId)
++        }
+         return fileIds
+     }
+ 
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+index 9b2cd443..b52ef400 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileSnapshotAdapter.swift
+@@ -239,6 +239,7 @@ extension ProfileSnapshot {
+         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
+         self.emojiStatusFileId = badges.emojiStatusFileId
+         self.verificationIconFileId = badges.verificationIconFileId
++        self.secondBadgeFileId = peer.secondBadgeFileId
+         if let botInfo = user.botInfo {
+             self.bot = ProfileBotSnapshot(data: data, botInfo: botInfo, cachedUserData: cachedUserData, context: context)
+             self.moreMenu.bot = ProfileBotMenuFacts(
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileVerificationFooterView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileVerificationFooterView.swift
 index a622b9e8..bea814fd 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileVerificationFooterView.swift
@@ -8403,7 +8770,7 @@ index a622b9e8..bea814fd 100644
          let inset = ProfileInfoCardView.horizontalInset
          let size = self.text.update(
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreenComponent.swift
-index 7fc6ee30..17a30d72 100644
+index 7fc6ee30..2d9f52de 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsScreenComponent.swift
 @@ -1,4 +1,5 @@
@@ -8416,8 +8783,8 @@ index 7fc6ee30..17a30d72 100644
              self.core.headerView.onStatusLongPress = { [weak self] sourceView in
                  self?.controller?.openStatusCopyMenu(sourceView: sourceView)
              }
-+            self.core.headerView.onVerificationTap = { [weak self] isOfficial in
-+                guard let controller = self?.controller, let info = localVisualsMarkInfo(context: controller.context, peerId: controller.context.account.peerId, isOfficial: isOfficial) else {
++            self.core.headerView.onVerificationTap = { [weak self] mark in
++                guard let controller = self?.controller, let info = localVisualsMarkInfo(context: controller.context, peerId: controller.context.account.peerId, mark: mark) else {
 +                    return
 +                }
 +                controller.present(info, in: .current)
