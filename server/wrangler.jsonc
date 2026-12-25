@@ -1,0 +1,9 @@
+{
+  // OWNER_NAME gets the mark of the owner. Secrets for donations, later: BOT_TOKEN, OWNER_ID, WEBHOOK_SECRET
+  "name": "larpgram-hub",
+  "main": "src/worker.js",
+  "vars": { "OWNER_NAME": "dolonelinesss" },
+  "compatibility_date": "2026-09-01",
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }]
+}

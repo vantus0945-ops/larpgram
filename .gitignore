@@ -1,0 +1,8 @@
+/config.json
+/src/
+/out/
+*.ipa
+node_modules/
+.wrangler/
+.dev.vars
+.bot-token
