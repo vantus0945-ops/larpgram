@@ -1,0 +1,156 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { handle, schema } from '../src/core.js'
+
+const env = { OWNER_NAME: 'user1' }
+const now = 1_800_000_000
+
+function hub() {
+  const db = new DatabaseSync(':memory:')
+  db.exec(schema)
+  const sql = (q, ...a) => db.prepare(q).all(...a)
+  const pages = {}
+  const call = async (path, body, token, at = now) => {
+    const r = await handle(new Request('https://x' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': body?.name ?? '' } }), sql, env, at, async (name) => pages[name] ?? null)
+    return { status: r.status, ...(await r.json()) }
+  }
+  const login = async (name, consent = true) => {
+    const { claim, code } = await call('/claim', { name })
+    pages[name] = `hello ${code}`
+    const { token } = await call('/auth', { claim })
+    if (consent) await call('/profile', { consent: true, profile: { n: name } }, token)
+    return token
+  }
+  return { call, login, pages }
+}
+
+test('a session opens only for who put the code on the page', async () => {
+  const { call, login, pages } = hub()
+  const mine = await call('/claim', { name: 'alice' })
+  const other = await call('/claim', { name: 'alice' })
+  assert.equal((await call('/auth', { claim: mine.claim })).status, 409)
+  pages.alice = mine.code
+  assert.equal((await call('/auth', { claim: other.claim })).status, 409)
+  assert.equal((await call('/auth', { claim: mine.code })).status, 401)
+  const { token, id } = await call('/auth', { claim: mine.claim })
+  assert.equal(id, 'alice')
+  assert.equal((await call('/auth', { claim: mine.claim })).status, 401)
+  assert.equal((await call('/inbox', null, token)).status, 200)
+  const again = await login('alice')
+  assert.equal((await call('/inbox', null, token)).status, 401)
+  assert.equal((await call('/inbox', null, again)).status, 200)
+  const late = await call('/claim', { name: 'bob' })
+  pages.bob = late.code
+  assert.equal((await call('/auth', { claim: late.claim }, null, now + 700)).status, 401)
+  assert.equal((await call('/claim', { name: '../x' })).status, 400)
+  assert.equal((await call('/inbox', null, 'nope')).status, 401)
+})
+
+test('badges come from the server', async () => {
+  const { call, login } = hub()
+  const [owner, a, b] = [await login('user1'), await login('user2'), await login('user3')]
+  assert.equal((await call('/supporter', { id: 'user3' }, a)).status, 403)
+  await call('/supporter', { id: 'user3' }, owner)
+  await call('/profile', { consent: true, profile: { badge: 'owner' } }, a)
+  const of = async (ids) => Object.fromEntries((await call('/profiles', { ids }, b)).profiles.map((p) => [p.id, p.badge]))
+  assert.deepEqual(await of(['user1', 'user2', 'user3', 'user9']), { user1: 'owner', user2: 'member', user3: 'supporter' })
+  await call('/profile', { consent: true, badge: false }, a)
+  assert.deepEqual(await of(['user2']), { user2: null })
+  await login('user4', false)
+  assert.deepEqual((await call('/badges', null, b)).badges, { user1: 'owner', user3: 'supporter' })
+})
+
+test('a known version is not sent again', async () => {
+  const { call, login } = hub()
+  const [a] = [await login('user2'), await login('user3')]
+  const [p] = (await call('/profiles', { ids: ['user3'] }, a)).profiles
+  assert.deepEqual(p.profile, { n: 'user3' })
+  assert.equal((await call('/profiles', { ids: ['user3'], known: { user3: p.version } }, a)).profiles[0].profile, null)
+})
+
+test('events arrive once, with the true sender, and only by consent', async () => {
+  const { call, login } = hub()
+  const [a, b, c] = [await login('user2'), await login('user3'), await login('user4', false)]
+  const event = { id: 'event-0001', to: 'user3', from: 'user1', payload: { grams: 'user5' } }
+  assert.equal((await call('/send', event, a)).delivered, true)
+  assert.equal((await call('/send', event, a)).delivered, true)
+  const { events } = await call('/inbox', null, b)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].from, 'user2')
+  await call('/ack', { events }, c)
+  assert.equal((await call('/inbox', null, b)).events.length, 1)
+  await call('/ack', { events }, b)
+  await call('/send', event, a)
+  assert.equal((await call('/inbox', null, b)).events.length, 0)
+  assert.equal((await call('/send', { ...event, id: 'event-0002', to: 'user4' }, a)).delivered, false)
+  assert.equal((await call('/send', { ...event, id: 'event-0003' }, c)).delivered, false)
+  assert.deepEqual((await call('/profiles', { ids: ['user2'] }, c)).profiles, [])
+})
+
+test('withdrawing consent clears the user', async () => {
+  const { call, login } = hub()
+  const [a, b] = [await login('user2'), await login('user3')]
+  await call('/send', { id: 'event-0001', to: 'user3', payload: { x: 1 } }, a)
+  await call('/profile', { consent: false }, b)
+  assert.equal((await call('/inbox', null, b)).events.length, 0)
+  assert.deepEqual((await call('/profiles', { ids: ['user3'] }, a)).profiles, [])
+})
+
+test('limits', async () => {
+  const { call, login } = hub()
+  const [a] = [await login('user2'), await login('user3')]
+  for (let i = 0; i < 60; i++) assert.equal((await call('/send', { id: `event-${1000 + i}`, to: 'user3', payload: { i } }, a)).status, 200)
+  assert.equal((await call('/send', { id: 'event-9999', to: 'user3', payload: { x: 1 } }, a)).status, 429)
+  assert.equal((await call('/profile', { consent: true, profile: 'x'.repeat(257 * 1024) }, a)).status, 413)
+})
+
+test('a ban hides the person, tells the reason and can be appealed and lifted', async () => {
+  const { call, login } = hub()
+  const [owner, a, b] = [await login('user1'), await login('user2'), await login('user3')]
+  await call('/supporter', { id: 'user2' }, owner)
+  const ban = { names: ['user2', 'second'], reason: 'spam', until: 0 }
+  assert.equal((await call('/ban', { ...ban, names: ['user3'] }, a)).status, 403)
+  assert.equal((await call('/bans', null, a)).status, 403)
+  assert.equal((await call('/unban', { person: 'user2' }, b)).status, 403)
+  assert.equal((await call('/ban', { ...ban, names: ['user2', 'user1'] }, owner)).status, 400)
+  assert.equal((await call('/ban', { ...ban, reason: ' ' }, owner)).status, 400)
+  assert.equal((await call('/status', null, a)).status, 200)
+  await call('/send', { id: 'event-0001', to: 'user3', payload: { x: 1 } }, a)
+  assert.equal((await call('/ban', ban, owner)).status, 200)
+
+  const refused = await call('/status', null, a)
+  assert.equal(refused.status, 403)
+  assert.deepEqual(refused.ban, { reason: 'spam', date: now, until: 0, appealed: false })
+  assert.equal((await call('/profile', { consent: true, profile: {} }, a)).status, 403)
+  assert.equal((await call('/send', { id: 'event-0002', to: 'user3', payload: { x: 1 } }, a)).status, 403)
+  assert.equal((await call('/inbox', null, b)).events.length, 0)
+  assert.equal((await call('/badges', null, b)).badges.user2, undefined)
+  assert.deepEqual((await call('/profiles', { ids: ['user2'] }, b)).profiles, [])
+  assert.equal((await call('/send', { id: 'event-0003', to: 'user2', payload: { x: 1 } }, b)).delivered, false)
+
+  // Signing in again, or with the other name, does not help.
+  const again = await login('user2'), other = await login('second')
+  assert.equal((await call('/status', null, again)).status, 403)
+  assert.equal((await call('/status', null, other)).status, 403)
+
+  assert.equal((await call('/appeal', { text: ' ' }, again)).status, 400)
+  assert.equal((await call('/appeal', { text: 'sorry' }, again)).status, 200)
+  await call('/appeal', { text: 'again' }, other)
+  assert.equal((await call('/status', null, other)).ban.appealed, true)
+  assert.deepEqual((await call('/bans', null, owner)).bans, [{ person: 'user2', reason: 'spam', date: now, until: 0, appeal: 'sorry' }])
+
+  await call('/unban', { person: 'user2' }, owner)
+  assert.equal((await call('/status', null, other)).status, 200)
+  assert.equal((await call('/profile', { consent: true, profile: {} }, again)).badge, 'supporter')
+})
+
+test('a ban for a time ends by itself', async () => {
+  const { call, login } = hub()
+  const [owner, a] = [await login('user1'), await login('user2')]
+  assert.equal((await call('/ban', { names: ['user2'], reason: 'x', until: now }, owner)).status, 400)
+  await call('/ban', { names: ['user2'], reason: 'x', until: now + 100 }, owner)
+  assert.equal((await call('/status', null, a, now + 99)).status, 403)
+  assert.equal((await call('/status', null, a, now + 100)).status, 200)
+  assert.deepEqual((await call('/bans', null, owner, now + 100)).bans, [])
+})
