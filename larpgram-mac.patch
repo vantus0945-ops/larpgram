@@ -1043,6 +1043,21 @@ index 8567b3ba..9f15a270 100644
  
  /* Class = "NSMenuItem"; title = "Show Substitutions"; ObjectID = "z6F-FW-3nz"; */
  "z6F-FW-3nz.title" = "Show Substitutions";
+diff --git a/Telegram-Mac/updater/AppUpdateViewController.swift b/Telegram-Mac/updater/AppUpdateViewController.swift
+index 5be6825e..6cc3ef7e 100644
+--- a/Telegram-Mac/updater/AppUpdateViewController.swift
++++ b/Telegram-Mac/updater/AppUpdateViewController.swift
+@@ -1952,8 +1952,8 @@ private func updateInstallNeedsAuthorization() -> Bool {
+ }
+ 
+ private var updatesManagedByAdministrator: Bool {
+-    let defaults = UserDefaults.standard
+-    return defaults.objectIsForced(forKey: managedDisableUpdatesKey) && defaults.bool(forKey: managedDisableUpdatesKey)
++    // The mod tells about its own versions itself. There is no update feed here, and the failed check crashed the app.
++    return true
+ }
+ 
+ private func makeUpdateDriver(_ source: UpdaterSource) -> ExternalUpdateDriver {
 diff --git a/Telegram.xcodeproj/project.pbxproj b/Telegram.xcodeproj/project.pbxproj
 index 0305a879..748f5368 100644
 --- a/Telegram.xcodeproj/project.pbxproj
@@ -2495,6 +2510,19 @@ index 37e7b738..51921084 100644
 +            path: "Sources/")
      ]
  )
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift b/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
+index 28457194..43783357 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
+@@ -358,7 +358,7 @@ extension ChatServiceContent {
+                     upgraded: true,
+                     transferStars: transferStars,
+                     canExportDate: canExportDate,
+-                    reference: .message(messageId: message.id),
++                    reference: saverId.flatMap { $0 < 0 ? .peer(peerId: message.id.peerId, id: $0) : nil } ?? .message(messageId: message.id),
+                     sender: senderPeer,
+                     saverId: saverId,
+                     canTransferDate: canTransferDate,
 diff --git a/packages/DustLayer/Package.swift b/packages/DustLayer/Package.swift
 index 17a9efe8..366c079c 100644
 --- a/packages/DustLayer/Package.swift
@@ -2539,7 +2567,7 @@ index 3d54e113..308df6f9 100644
      private struct Identity {
          let bundleID: String
 diff --git a/packages/LoomTelegram/Sources/LoomTelegram/Resources/TelegramLibraries.json b/packages/LoomTelegram/Sources/LoomTelegram/Resources/TelegramLibraries.json
-index de0a3900..2e1d1a2c 100644
+index de0a3900..8054847e 100644
 --- a/packages/LoomTelegram/Sources/LoomTelegram/Resources/TelegramLibraries.json
 +++ b/packages/LoomTelegram/Sources/LoomTelegram/Resources/TelegramLibraries.json
 @@ -3131,6 +3131,15 @@
@@ -2558,6 +2586,15 @@ index de0a3900..2e1d1a2c 100644
    {
      "name": "generalSettings",
      "summary": "The General settings page: app-wide preferences stored on this Mac (spelling, emoji, tabs, menu bar, copy formatting, Force Touch, send key, peer IDs).",
+@@ -4954,6 +4963,8 @@
+       {"name": "toggleVisibility","parameters": ["giftKey"],"kind": "action","access": "app","summary": "Shows or hides the gift identified by giftKey on the peer's profile."},
+       {"name": "copyGiftLink","parameters": ["giftKey"],"kind": "action","access": "app","summary": "Copies the public collectible link of the unique gift identified by giftKey to the clipboard."},
+       {"name": "loadMore","kind": "action","access": "app","summary": "Requests the next page of gifts for the currently selected collection."},
++      {"name": "moveGift","parameters": ["from", "to"],"kind": "action","access": "app","summary": "Moves a gift of the own profile to another place, only in the look of the mod."},
++      {"name": "pickGift","parameters": ["key"],"kind": "action","access": "app","summary": "Marks a gift to be moved together with the others that are marked."},
+       {"name": "reorderCollections","parameters": ["order"],"kind": "action","access": "app","summary": "Persists a new display order of collection ids (a list of integer collection ids)."}
+     ]
+   },
 diff --git a/packages/LoomTelegram/Sources/LoomTelegram/TelegramLibraryAccessors.swift b/packages/LoomTelegram/Sources/LoomTelegram/TelegramLibraryAccessors.swift
 index 5c48c729..b13c6a0d 100644
 --- a/packages/LoomTelegram/Sources/LoomTelegram/TelegramLibraryAccessors.swift
@@ -4430,10 +4467,221 @@ index 8af2f2aa..555d48c6 100644
          }
      }
  }
+diff --git a/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
+index 457b6752..92026dac 100644
+--- a/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
++++ b/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
+@@ -169,9 +169,25 @@ public enum GiftingLoomLibrary {
+             let noUnlimited = disallowed.contains(.unlimited)
+             var birthdayRows: [Value] = []
+             var giftRows: [Value] = []
+-            for gift in gifts {
++            var resaleRows: [Value] = []
++            for original in gifts {
++                let gift = peerId.namespace == Namespaces.Peer.CloudChannel ? original : LocalVisuals.shared.onSale(original, accountPeerId: context.peerId, isPremium: context.isPremium)
+                 let key = "stars.\(gift.id)"
+                 guard starGifts[key] == nil else { continue }
++                if original.hasResaleAvailability {
++                    let key = "resale.\(gift.id)"
++                    let option = PeerStarGift(media: original.file, stars: original.price, limited: true, native: .generic(original))
++                    starGifts[key] = option
++                    resaleRows.append(cardRecord(.initialize(option), key: key, fields: [
++                        "limited": .bool(true),
++                        "resale": .bool(true),
++                        "unavailable": .bool(original.availability?.remains == 0),
++                        "premiumOnly": .bool(original.flags.contains(.requiresPremium)),
++                        "auction": .bool(original.isAuction),
++                        "limitReached": .bool(original.perUserLimit?.remains == 0),
++                        "limit": .int(Int(original.perUserLimit?.total ?? 0)),
++                    ]))
++                }
+                 let option = PeerStarGift(media: gift.file, stars: gift.price, limited: gift.availability != nil, native: .generic(gift))
+                 starGifts[key] = option
+                 let isResale = gift.hasResaleAvailability
+@@ -195,10 +211,6 @@ public enum GiftingLoomLibrary {
+                 birthdayRows.append(contentsOf: giftRows)
+                 giftRows = birthdayRows
+             }
+-            let resaleRows = giftRows.filter {
+-                guard case let .record(row) = $0 else { return false }
+-                return row["resale"] == .bool(true)
+-            }
+             let ownedRows = owned.compactMap { gift -> Value? in
+                 guard let unique = gift.gift.unique else { return nil }
+                 let key = "owned.\(unique.id)"
+diff --git a/packages/StarsUI/Sources/StarsUI/Loom/stars.gifting.loom b/packages/StarsUI/Sources/StarsUI/Loom/stars.gifting.loom
+index 46e0ba8c..3a7e76fe 100644
+--- a/packages/StarsUI/Sources/StarsUI/Loom/stars.gifting.loom
++++ b/packages/StarsUI/Sources/StarsUI/Loom/stars.gifting.loom
+@@ -27,7 +27,7 @@ state closing = false
+ func intro(markdown) = gifting.intro(markdown, catalog.peerName)
+ 
+ func tabs() = ["all"] + (count(catalog.collectibles) > 0 && !catalog.noUnique ? ["mine"] : []) + (count(catalog.resale) > 0 ? ["resale"] : [])
+-func gift(id) = find(catalog.gifts, g => g.key == id)
++func gift(id) = find(catalog.gifts, g => g.key == id) ?? find(catalog.resale, g => g.key == id)
+ func collectible(id) = find(catalog.collectibles, g => g.key == id)
+ func stars(n) = l10n("Star.List.Item.Count_other", n)
+ func tabTitle(id) = id == "mine" ? l10n("Gifting.MyGifts") : id == "resale" ? l10n("Gifting.StarGift.Label.Collectibles") : l10n("Gifting.StarGift.All")
+diff --git a/packages/StarsUI/Sources/StarsUI/Loom/stars.peer_gifts.loom b/packages/StarsUI/Sources/StarsUI/Loom/stars.peer_gifts.loom
+index ffa4a21c..58c1fc5d 100644
+--- a/packages/StarsUI/Sources/StarsUI/Loom/stars.peer_gifts.loom
++++ b/packages/StarsUI/Sources/StarsUI/Loom/stars.peer_gifts.loom
+@@ -26,7 +26,8 @@ state data = [
+     "themeTextColor": nil,
+     "collections": [],
+     "wornGiftId": nil,
+-    "gifts": []
++    "gifts": [],
++    "canArrange": false
+ ] from peerMediaGifts.state()
+ state width = 0
+ state pendingDeleteCollection = -1
+@@ -97,7 +98,11 @@ on scrollEnd() {
+ }
+ 
+ on gift(key) {
+-    peerMediaGifts.openGift(key)
++    if data.canArrange {
++        peerMediaGifts.pickGift(key)
++    } else {
++        peerMediaGifts.openGift(key)
++    }
+ }
+ 
+ on giftMenu(key) {
+@@ -178,6 +183,12 @@ on moveCollection(from, to) {
+     }
+ }
+ 
++on moveGift(from, to) {
++    if from != to && data.canArrange {
++        peerMediaGifts.moveGift(from, to)
++    }
++}
++
+ on deleteCollectionConfirmed() {
+     if pendingDeleteCollection != -1 {
+         peerMediaGifts.deleteCollection(pendingDeleteCollection)
+@@ -274,8 +285,8 @@ ZStack(alignment: .bottom) {
+                 let tile = fit ? max(0, available) : max(0, floor((available - 10 * (n - 1)) / n))
+                 LazyGrid(columns: fit ? 1 : n, spacing: 10, rowSpacing: 10) {
+                     for g, i in data.gifts key g.id {
+-                        GiftCard(g: g, width: tile, height: data.gifts[floor(i / n) * n].height).transition("bounce")
+-                    }
++                        GiftCard(g: g, width: tile, height: data.gifts[floor(i / n) * n].height).transition("bounce").moveDisabled(!data.canArrange || !g.hasReference)
++                    }.onMove { emit("moveGift", from, to) }
+                 }.frame(width: fit ? tile : tile * n + 10 * (n - 1)).margin(leading: sideInset)
+                 SectionGap().frame(height: 10)
+             } else if data.loading == true {
+diff --git a/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
+index e3352448..0d98c7a3 100644
+--- a/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
++++ b/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
+@@ -180,6 +180,14 @@ enum PeerMediaGiftsLoomLibrary {
+         libraries.implementAction("peerMediaGifts.loadMore") { _, _ in
+             session.loadMore()
+         }
++        libraries.implementAction("peerMediaGifts.moveGift") { args, _ in
++            guard args.count == 2, let from = args[0].asInt, let to = args[1].asInt else { return }
++            session.moveGift(from: from, to: to)
++        }
++        libraries.implementAction("peerMediaGifts.pickGift") { args, _ in
++            guard let key = args.first?.asString else { return }
++            session.pickGift(giftKey: key)
++        }
+         libraries.implementAction("peerMediaGifts.reorderCollections") { args, _ in
+             guard let ids = args.first?.asList?.compactMap({ $0.asInt.flatMap(Int32.init(exactly:)) }) else { return }
+             session.reorderCollections(order: ids)
+@@ -242,6 +250,8 @@ enum PeerMediaGiftsLoomLibrary {
+         }
+ 
+         private var state = LiveState()
++        private var isArranging = false
++        private var picked = Set<StarGiftReference>()
+         private let collectionsLimit: Int32
+         private let collectionGiftsLimit: Int32
+ 
+@@ -319,6 +329,13 @@ enum PeerMediaGiftsLoomLibrary {
+                 }
+             }
+             giftCards.keep(giftKeys)
++            if isArranging && state.selectedCollection == -1 {
++                // The mark takes the corner of the pin and the sender.
++                return zip(gifts, records).map { gift, record in
++                    guard let reference = gift.reference, case let .record(fields) = record else { return record }
++                    return .record(fields.merging(["toggle": .bool(picked.contains(reference)), "pinned": .bool(false), "avatar": .string("")]))
++                }
++            }
+             return records
+         }
+ 
+@@ -371,6 +388,7 @@ enum PeerMediaGiftsLoomLibrary {
+                 "collections": .list(collections),
+                 "wornGiftId": wornId,
+                 "gifts": .list(giftRecords(gifts)),
++                "canArrange": .bool(isArranging && state.selectedCollection == -1 && LocalVisuals.shared.canArrangeGifts(peerId: peerId, accountPeerId: context.peerId)),
+             ]
+             onUpdate(.record(updateFields))
+         }
+@@ -722,6 +740,23 @@ enum PeerMediaGiftsLoomLibrary {
+             }
+         }
+ 
++        func moveGift(from: Int, to: Int) {
++            guard LocalVisuals.shared.canArrangeGifts(peerId: peerId, accountPeerId: context.peerId), let current = state.allState else { return }
++            LocalVisuals.shared.moveGift(peerId: peerId, from: from, to: to, selected: picked, current: current)
++            if current.filteredGifts.indices.contains(from), current.filteredGifts[from].reference.map(picked.contains) == true {
++                picked.removeAll()
++                publish()
++            }
++        }
++
++        func pickGift(giftKey: String) {
++            guard isArranging, let reference = currentGiftsByKey[giftKey]?.reference else { return }
++            if picked.remove(reference) == nil {
++                picked.insert(reference)
++            }
++            publish()
++        }
++
+         func reorderCollections(order: [Int32]) {
+             _ = collectionsContext.reorderCollections(order: order).start()
+         }
+@@ -786,6 +821,21 @@ enum PeerMediaGiftsLoomLibrary {
+                     }
+                 }
+ 
++                if state.selectedCollection == -1, LocalVisuals.shared.canArrangeGifts(peerId: peerId, accountPeerId: context.peerId) {
++                    let title = LocalVisuals.arrangeTitle(languageCode: appCurrentLanguage.primaryLanguage.languageCode)
++                    items.append(ContextMenuItem(title, handler: { [weak self] in
++                        guard let self else { return }
++                        self.isArranging.toggle()
++                        self.picked.removeAll()
++                        if self.isArranging {
++                            self.giftsContext.updateFilter(.All)
++                            self.giftsContext.updateSorting(.date)
++                        }
++                        self.publish()
++                    }, state: isArranging ? .on : nil))
++                    items.append(ContextSeparatorItem())
++                }
++
+                 if state.selectedCollection == -1 {
+                     items.append(ContextMenuItem(giftState.sorting == .value ? L.peerInfo.giftsSortByDate : L.peerInfo.giftsSortByValue, handler: { [weak self] in
+                         self?.activeGiftsContext()?.updateSorting(giftState.sorting == .value ? .date : .value)
 diff --git a/packages/StarsUI/Sources/StarsUI/StarGiftNftLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/StarGiftNftLoomLibrary.swift
-index 78236c93..85e9cbc5 100644
+index 78236c93..9b7e6893 100644
 --- a/packages/StarsUI/Sources/StarsUI/StarGiftNftLoomLibrary.swift
 +++ b/packages/StarsUI/Sources/StarsUI/StarGiftNftLoomLibrary.swift
+@@ -566,7 +566,7 @@ public enum StarGiftNftLoomLibrary {
+                     return L.gift.upgradeConfirm
+                 } else if let upgradeStars = gift.generic?.upgradeStars {
+                     let nextPrice = preview.nextPrices.filter { $0.date > context.timestamp }.first ?? preview.prices.last
+-                    return L.gift.upgradePay(L.star.listItemCount(Int(nextPrice?.stars ?? upgradeStars)))
++                    return L.gift.upgradePay(L.star.listItemCount(Int((upgradeForm?.id == -1 ? upgradeForm?.invoice.prices.first?.amount : nil) ?? nextPrice?.stars ?? upgradeStars)))
+                 } else {
+                     return L.modal.ok
+                 }
 @@ -1686,8 +1686,10 @@ public enum StarGiftNftLoomLibrary {
                  switch state.source {
                  case .preview:
