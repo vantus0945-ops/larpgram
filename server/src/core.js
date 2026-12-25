@@ -2,7 +2,7 @@
 // Nothing here touches Telegram balances or gifts.
 
 // Everyone is known by the username they proved to own: t.me does not tell ids, so an id could only be taken on trust.
-const LIMITS = { profile: 256 * 1024, event: 16 * 1024, inbox: 200, perHour: 60, ids: 50, claims: 10, claimAge: 600, session: 365 * 86400, reason: 200, appeal: 500 }
+const LIMITS = { profile: 256 * 1024, event: 16 * 1024, inbox: 200, perHour: 60, ids: 50, claims: 10, claimAge: 600, session: 365 * 86400, reason: 200, appeal: 500, state: 1_800_000, linkAge: 600, tries: 20, held: 30 * 86400 }
 const enc = new TextEncoder()
 
 export const schema = `
@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS claims (hash TEXT PRIMARY KEY, name TEXT NOT NULL, co
 CREATE TABLE IF NOT EXISTS events (id TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, date INTEGER NOT NULL, payload TEXT, PRIMARY KEY (sender, id));
 CREATE TABLE IF NOT EXISTS bans (name TEXT PRIMARY KEY, person TEXT NOT NULL, reason TEXT NOT NULL, date INTEGER NOT NULL, until INTEGER NOT NULL, appeal TEXT);
 CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, person TEXT NOT NULL, mark TEXT NOT NULL, date INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS states (user TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS links (hash TEXT PRIMARY KEY, user TEXT NOT NULL UNIQUE, date INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tries (ip TEXT NOT NULL, date INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS acks (sender TEXT NOT NULL, id TEXT NOT NULL, session TEXT NOT NULL, PRIMARY KEY (sender, id, session));
 CREATE INDEX IF NOT EXISTS inbox ON events (recipient, date);
 `
 
@@ -33,6 +37,10 @@ export async function publicAbout(name) {
   return /<meta property="og:description" content="([^"]*)"/.exec(await response.text())?.[1] ?? null
 }
 
+// Without letters and digits that look alike. 256 is a multiple of 32, so every character is equally likely.
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const linkCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => ALPHABET[b % 32]).join('')
+
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 const fail = (status, error) => reply({ error }, status)
 const isId = (v) => typeof v === 'string' && /^[a-z][a-z0-9_]{2,31}$/.test(v)
@@ -44,7 +52,7 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
   let body = {}
   if (request.method === 'POST') {
     const text = await request.text()
-    if (text.length > LIMITS.profile + 4096) return fail(413, 'too_large')
+    if (text.length > (['/link', '/state'].includes(url.pathname) ? LIMITS.state : LIMITS.profile) + 4096) return fail(413, 'too_large')
     try { body = JSON.parse(text) } catch { return fail(400, 'bad_json') }
     if (!body || typeof body !== 'object') return fail(400, 'bad_json')
   }
@@ -73,13 +81,33 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
     const token = random(32)
     // A username can change hands: the previous owner is out.
     sql('DELETE FROM sessions WHERE expires < ? OR user = ?', now, claim.name)
+    sql('DELETE FROM states WHERE user = ?', claim.name)
+    sql('DELETE FROM links WHERE user = ?', claim.name)
     sql('INSERT INTO sessions VALUES (?, ?, ?)', await sha256(token), claim.name, now + LIMITS.session)
     sql('INSERT OR IGNORE INTO users (id) VALUES (?)', claim.name)
     return reply({ token, id: claim.name })
   }
 
+  // Another device of the same person: the code is shown on the one that is signed in.
+  if (route === 'POST /link/claim') {
+    const ip = request.headers.get('cf-connecting-ip') ?? ''
+    sql('DELETE FROM tries WHERE date < ?', now - 3600)
+    if (sql('SELECT COUNT(*) AS n FROM tries WHERE ip = ?', ip)[0].n >= LIMITS.tries) return fail(429, 'too_many')
+    sql('INSERT INTO tries VALUES (?, ?)', ip, now)
+    const hash = await sha256(String(body.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
+    const link = sql('SELECT user FROM links WHERE hash = ? AND date >= ?', hash, now - LIMITS.linkAge)[0]
+    if (!link) return fail(401, 'bad_code')
+    // Signed in to another Telegram account there.
+    if (!Array.isArray(body.names) || !body.names.includes(link.user)) return fail(409, 'other_account')
+    if (!sql('DELETE FROM links WHERE hash = ? RETURNING hash', hash).length) return fail(401, 'bad_code')
+    const token = random(32)
+    sql('INSERT INTO sessions VALUES (?, ?, ?)', await sha256(token), link.user, now + LIMITS.session)
+    return reply({ token, id: link.user })
+  }
+
   const bearer = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '')
-  const session = sql('SELECT user FROM sessions WHERE hash = ? AND expires >= ?', await sha256(bearer), now)[0]
+  const device = await sha256(bearer)
+  const session = sql('SELECT user FROM sessions WHERE hash = ? AND expires >= ?', device, now)[0]
   if (!session) return fail(401, 'bad_session')
   const me = session.user
   const isOwner = !!env.OWNER_NAME && me === env.OWNER_NAME
@@ -103,7 +131,44 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
     return reply({ ok: true })
   }
 
+  const devices = () => sql('SELECT COUNT(*) AS n FROM sessions WHERE user = ? AND expires >= ?', me, now)[0].n
+  const isState = (v) => typeof v === 'string' && /^[A-Za-z0-9+/=]+$/.test(v)
+
   switch (route) {
+    // The look itself, for the other devices of the same person only. It is here while there are any.
+    case 'POST /link': {
+      if (!isState(body.state)) return fail(400, 'bad_state')
+      if (body.state.length > LIMITS.state) return fail(413, 'too_large')
+      const code = linkCode()
+      const hash = await sha256(code)
+      const stored = sql('SELECT version FROM states WHERE user = ?', me)[0]
+      // With devices already linked, what they agreed on stays; this one brings its changes the usual way.
+      if (!stored || devices() < 2) sql('INSERT OR REPLACE INTO states VALUES (?, ?, ?)', me, (stored?.version ?? 0) + 1, body.state)
+      sql('INSERT OR REPLACE INTO links VALUES (?, ?, ?)', hash, me, now)
+      return reply({ code })
+    }
+    case 'GET /state': {
+      const row = sql('SELECT version, state FROM states WHERE user = ?', me)[0]
+      const count = devices()
+      const waits = sql('SELECT 1 AS x FROM links WHERE user = ? AND date >= ?', me, now - LIMITS.linkAge).length > 0
+      if (count < 2 && !waits) {
+        sql('DELETE FROM states WHERE user = ?', me)
+        sql('DELETE FROM links WHERE user = ?', me)
+        return reply({ linked: false, devices: count, version: 0, state: null })
+      }
+      return reply({ linked: true, devices: count, version: row?.version ?? 0, state: row && String(row.version) !== url.searchParams.get('v') ? row.state : null })
+    }
+    case 'POST /state': {
+      if (!isState(body.state) || !Number.isInteger(body.version)) return fail(400, 'bad_state')
+      if (body.state.length > LIMITS.state) return fail(413, 'too_large')
+      const updated = sql('UPDATE states SET version = version + 1, state = ? WHERE user = ? AND version = ? RETURNING version', body.state, me, body.version)[0]
+      return updated ? reply({ version: updated.version }) : fail(409, 'changed')
+    }
+    case 'POST /unlink':
+      sql('DELETE FROM sessions WHERE user = ? AND hash != ?', me, device)
+      sql('DELETE FROM states WHERE user = ?', me)
+      sql('DELETE FROM links WHERE user = ?', me)
+      return reply({ ok: true })
     case 'GET /status':
       return reply({ ok: true, owner: isOwner })
     case 'GET /bans': {
@@ -196,20 +261,28 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
       if (consents.length !== 2) return reply({ delivered: false })
       if (sql('SELECT 1 AS x FROM events WHERE sender = ? AND id = ?', me, id).length) return reply({ delivered: true })
       if (sql('SELECT COUNT(*) AS n FROM events WHERE sender = ? AND date > ?', me, now - 3600)[0].n >= LIMITS.perHour) return fail(429, 'too_many')
-      if (sql('SELECT COUNT(*) AS n FROM events WHERE recipient = ? AND payload IS NOT NULL', to)[0].n >= LIMITS.inbox) return fail(429, 'inbox_full')
+      if (sql('SELECT COUNT(*) AS n FROM events WHERE recipient = ? AND payload IS NOT NULL AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.sender = events.sender AND acks.id = events.id)', to)[0].n >= LIMITS.inbox) return fail(429, 'inbox_full')
       sql('INSERT INTO events VALUES (?, ?, ?, ?, ?)', id, me, to, now, text)
       return reply({ delivered: true })
     }
     case 'GET /inbox': {
-      const rows = sql('SELECT * FROM events WHERE recipient = ? AND payload IS NOT NULL ORDER BY date, rowid LIMIT 50', me)
+      const rows = sql('SELECT * FROM events WHERE recipient = ? AND payload IS NOT NULL AND NOT EXISTS (SELECT 1 FROM acks WHERE acks.sender = events.sender AND acks.id = events.id AND acks.session = ?) ORDER BY date, rowid LIMIT 50', me, device)
       return reply({ events: rows.map((row) => ({ id: row.id, from: row.sender, date: row.date, payload: JSON.parse(row.payload) })) })
     }
     case 'POST /ack': {
       // The row stays for a week without its contents, so that a repeated send is not delivered twice.
       for (const item of (Array.isArray(body.events) ? body.events : []).slice(0, 50)) {
-        sql('UPDATE events SET payload = NULL WHERE recipient = ? AND sender = ? AND id = ?', me, String(item?.from), String(item?.id))
+        const key = [String(item?.from), String(item?.id)]
+        if (!sql('SELECT 1 AS x FROM events WHERE recipient = ? AND sender = ? AND id = ?', me, ...key).length) continue
+        sql('INSERT OR IGNORE INTO acks VALUES (?, ?, ?)', ...key, device)
+        // Every device puts it into its own chat.
+        const left = sql('SELECT 1 AS x FROM sessions WHERE user = ? AND expires >= ? AND hash NOT IN (SELECT session FROM acks WHERE sender = ? AND id = ?) LIMIT 1', me, now, ...key)
+        if (!left.length) sql('UPDATE events SET payload = NULL WHERE recipient = ? AND sender = ? AND id = ?', me, ...key)
       }
+      // A device that is never opened again does not hold them forever.
+      sql('UPDATE events SET payload = NULL WHERE recipient = ? AND date < ? AND EXISTS (SELECT 1 FROM acks WHERE acks.sender = events.sender AND acks.id = events.id)', me, now - LIMITS.held)
       sql('DELETE FROM events WHERE payload IS NULL AND date < ?', now - 7 * 86400)
+      sql('DELETE FROM acks WHERE NOT EXISTS (SELECT 1 FROM events WHERE events.sender = acks.sender AND events.id = acks.id)')
       return reply({ ok: true })
     }
     case 'POST /supporter': {

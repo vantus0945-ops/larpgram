@@ -394,10 +394,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..4011710d
+index 00000000..108dea4a
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1375 @@
+@@ -0,0 +1,1425 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -462,6 +462,9 @@ index 00000000..4011710d
 +    case bans
 +    case addBan
 +    case connect
++    case linkDevice
++    case enterCode
++    case linkedDevices
 +    case modOwner
 +    case marks
 +    case addMark
@@ -571,7 +574,7 @@ index 00000000..4011710d
 +    }
 +}
 +
-+private func localVisualsEntries(state: LocalVisuals.State, isConnected: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool) -> [LocalVisualsEntry] {
++private func localVisualsEntries(state: LocalVisuals.State, isConnected: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool, otherDevices: Int) -> [LocalVisualsEntry] {
 +    var entries: [LocalVisualsEntry] = []
 +    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
 +        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
@@ -605,8 +608,13 @@ index 00000000..4011710d
 +        add(7, .header("НАШ МОД"))
 +        if !isConnected {
 +            add(7, .button(.connect, "Подключиться", false))
++            add(7, .button(.enterCode, "Ввести код с другого устройства", false))
 +        } else {
 +            add(7, .toggle(.badge, "Наша галочка", state.showsBadge != false))
++            add(7, .button(.linkDevice, "Привязать мак или другой айфон", false))
++            if otherDevices > 0 {
++                add(7, .value(.linkedDevices, "Привязано устройств", "\(otherDevices)"))
++            }
 +        }
 +        add(7, .value(.modOwner, "Владелец мода", "@\(LocalVisualsHub.ownerName)"))
 +        if isOwner {
@@ -1572,6 +1580,47 @@ index 00000000..4011710d
 +            editBan(person)
 +        case .connect:
 +            presentLocalVisualsWelcome(context: context)
++        case .linkDevice:
++            let _ = (LocalVisualsHub.shared.makeLinkCode(account: context.account)
++            |> deliverOnMainQueue).start(next: { code in
++                guard let code else {
++                    showInfo("Не получилось. Проверь интернет и попробуй ещё раз.")
++                    return
++                }
++                presentImpl?(textAlertController(context: context, title: code, text: "Введи этот код в Larpgram на другом устройстве: Визуал → Ввести код с другого устройства. Код работает 10 минут.\n\nДальше оформление будет общим и для этого хранится на сервере мода. Никому не давай код: с ним можно менять твоё оформление.", actions: [
++                    TextAlertAction(type: .genericAction, title: "Скопировать", action: { UIPasteboard.general.string = code }),
++                    TextAlertAction(type: .defaultAction, title: "Готово", action: {})
++                ]))
++            })
++        case .enterCode:
++            ask("Код с другого устройства", subtitle: "Там: Визуал → Привязать. Оформление этого устройства заменится оформлением с того и станет общим, оно хранится на сервере мода.", value: nil, placeholder: "ABCD-2345", limit: 16, apply: { text in
++                guard !text.isEmpty else {
++                    return
++                }
++                let _ = (LocalVisualsHub.shared.link(account: context.account, code: text)
++                |> deliverOnMainQueue).start(next: { result in
++                    switch result {
++                    case .done:
++                        showInfo("Готово, оформление сейчас появится.")
++                    case .wrongCode:
++                        showInfo("Код не подошёл или устарел. Возьми новый.")
++                    case .otherAccount:
++                        showInfo("На том устройстве другой аккаунт Telegram.")
++                    case .failed:
++                        showInfo("Не получилось. Проверь интернет и попробуй ещё раз.")
++                    }
++                })
++            })
++        case .linkedDevices:
++            presentImpl?(textAlertController(context: context, title: "Отвязать другие устройства?", text: "Оформление останется на каждом, но меняться будет отдельно.", actions: [
++                TextAlertAction(type: .genericAction, title: "Отмена", action: {}),
++                TextAlertAction(type: .destructiveAction, title: "Отвязать", action: {
++                    let _ = (LocalVisualsHub.shared.unlinkOthers(account: context.account)
++                    |> deliverOnMainQueue).start(next: { success in
++                        showInfo(success ? "Отвязано." : "Не получилось. Проверь интернет.")
++                    })
++                })
++            ]))
 +        case .modOwner:
 +            resolve(LocalVisualsHub.ownerName, apply: { peer in
 +                Task { @MainActor in
@@ -1722,15 +1771,16 @@ index 00000000..4011710d
 +        showsCallsTab,
 +        newsIsAvailable,
 +        bansPromise.get(),
-+        marksPromise.get()
++        marksPromise.get(),
++        LocalVisualsHub.shared.linkUpdates
 +    )
-+    |> map { presentationData, state, parts, showsCallsTab, newsIsAvailable, bans, marks -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, state, parts, showsCallsTab, newsIsAvailable, bans, marks, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let title: String
 +        let entries: [LocalVisualsEntry]
 +        switch page {
 +        case .main:
 +            title = "Визуал"
-+            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId))
++            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId), otherDevices: LocalVisualsHub.shared.otherDevices(peerId))
 +        case .bans:
 +            title = "Баны"
 +            entries = bansEntries(bans)
@@ -3732,10 +3782,10 @@ index 00000000..9000058c
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift
 new file mode 100644
-index 00000000..5982336d
+index 00000000..35cfcbbc
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,288 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3944,8 +3994,15 @@ index 00000000..5982336d
 +// MARK: - Photo
 +
 +extension LocalVisuals {
-+    private static func photoPath(_ id: Int64) -> String {
-+        let directory = (NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()) + "/LocalVisuals"
++    #if os(macOS)
++    /// The folder is shared by all apps there.
++    private static let photoDirectory = "/Larpgram/LocalVisuals"
++    #else
++    private static let photoDirectory = "/LocalVisuals"
++    #endif
++
++    static func photoPath(_ id: Int64) -> String {
++        let directory = (NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first ?? NSTemporaryDirectory()) + LocalVisuals.photoDirectory
 +        let _ = try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
 +        return directory + "/\(id).jpg"
 +    }
@@ -3976,7 +4033,7 @@ index 00000000..5982336d
 +                        return
 +                    }
 +                    let id = Int64.random(in: 1 ... Int64.max)
-+                    if let bytes = try? Data(contentsOf: URL(fileURLWithPath: data.path)), !bytes.isEmpty, (try? bytes.write(to: URL(fileURLWithPath: LocalVisuals.photoPath(id)), options: .atomic)) != nil {
++                    if let bytes = data.read(), !bytes.isEmpty, (try? bytes.write(to: URL(fileURLWithPath: LocalVisuals.photoPath(id)), options: .atomic)) != nil {
 +                        mediaBox.storeResourceData(LocalFileMediaResource(fileId: id).id, data: bytes, synchronous: true)
 +                        subscriber.putNext(Photo.Size(id: id, width: representation.dimensions.width, height: representation.dimensions.height))
 +                    } else {
@@ -4009,7 +4066,7 @@ index 00000000..5982336d
 +        |> beforeNext { photo in
 +            for size in photo?.sizes ?? [] {
 +                let resource = LocalFileMediaResource(fileId: size.id)
-+                if mediaBox.completedResourcePath(resource) == nil, let data = try? Data(contentsOf: URL(fileURLWithPath: LocalVisuals.photoPath(size.id))) {
++                if mediaBox.completedResourceStoragePath(resource) == nil, let data = try? Data(contentsOf: URL(fileURLWithPath: LocalVisuals.photoPath(size.id))) {
 +                    mediaBox.storeResourceData(resource.id, data: data)
 +                }
 +            }
@@ -4019,10 +4076,10 @@ index 00000000..5982336d
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..b88986ed
+index 00000000..6da05471
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,843 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -4099,7 +4156,7 @@ index 00000000..b88986ed
 +    public static let botName = ""
 +
 +    private var baseURL: URL? {
-+        #if targetEnvironment(simulator)
++        #if targetEnvironment(simulator) || (os(macOS) && DEBUG)
 +        if let value = UserDefaults.standard.string(forKey: "LocalVisualsHub.url") {
 +            return URL(string: value)
 +        }
@@ -4120,6 +4177,9 @@ index 00000000..b88986ed
 +    private let profilesRevision = ValuePromise<Int>(0, ignoreRepeated: false)
 +    private let session: URLSession
 +    private let publicationQueue = Queue(name: "LocalVisuals-publication", qos: .utility)
++    let lookQueue = Queue(name: "LocalVisuals-look", qos: .utility)
++    let linkRevision = ValuePromise<Int>(0, ignoreRepeated: false)
++    let linkedDevices = Atomic<[Int64: Int]>(value: [:])
 +
 +    private init() {
 +        let configuration = URLSessionConfiguration.ephemeral
@@ -4180,17 +4240,17 @@ index 00000000..b88986ed
 +
 +    // MARK: Requests
 +
-+    private static func tokenKey(_ peerId: PeerId) -> String {
++    static func tokenKey(_ peerId: PeerId) -> String {
 +        return "LocalVisualsHub.token.\(peerId.toInt64())"
 +    }
 +
-+    private struct Response {
++    struct Response {
 +        var status: Int
 +        var data: Data
 +    }
 +
-+    private func send(_ path: String, body: Data?, token: String?) -> Signal<Response?, NoError> {
-+        guard let url = self.baseURL?.appendingPathComponent(path) else {
++    func send(_ path: String, body: Data?, token: String?) -> Signal<Response?, NoError> {
++        guard let url = self.baseURL.flatMap({ URL(string: path, relativeTo: $0) }) else {
 +            return .single(nil)
 +        }
 +        return Signal { subscriber in
@@ -4220,7 +4280,7 @@ index 00000000..b88986ed
 +        return UserDefaults.standard.string(forKey: LocalVisualsHub.tokenKey(peerId)) != nil
 +    }
 +
-+    private func request<T: Decodable>(_ type: T.Type, account: Account, path: String, body: Data? = nil) -> Signal<T?, NoError> {
++    func request<T: Decodable>(_ type: T.Type, account: Account, path: String, body: Data? = nil) -> Signal<T?, NoError> {
 +        guard let token = UserDefaults.standard.string(forKey: LocalVisualsHub.tokenKey(account.peerId)) else {
 +            return .single(nil)
 +        }
@@ -4241,7 +4301,7 @@ index 00000000..b88986ed
 +        }
 +    }
 +
-+    private struct Done: Decodable {
++    struct Done: Decodable {
 +    }
 +
 +    private struct Refusal: Decodable {
@@ -4508,7 +4568,7 @@ index 00000000..b88986ed
 +        |> switchToLatest
 +        let bans = every(300.0, self.checkBan(account: account) |> ignoreValues)
 +        return self.restoreAbout(account: account)
-+        |> then(combineLatest([visuals, bans]) |> ignoreValues)
++        |> then(combineLatest([visuals, bans, self.managedLook(account: account)]) |> ignoreValues)
 +    }
 +}
 +
@@ -4664,7 +4724,7 @@ index 00000000..b88986ed
 +            return nil
 +        }
 +        let resource = LocalFileMediaResource(fileId: fileId, size: Int64(data.count))
-+        if mediaBox.completedResourcePath(resource) == nil {
++        if mediaBox.completedResourceStoragePath(resource) == nil {
 +            mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
 +        }
 +        return TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.CloudFile, id: fileId), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "application/x-tgsticker", size: Int64(data.count), attributes: [.FileName(fileName: "sticker.tgs"), .ImageSize(size: PixelDimensions(width: 512, height: 512)), .CustomEmoji(isPremium: false, isSingleColor: false, alt: "✔️", packReference: nil)], alternativeRepresentations: [])
@@ -4861,6 +4921,414 @@ index 00000000..b88986ed
 +        })
 +        return promise.get()
 +        |> take(1)
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
+new file mode 100644
+index 00000000..d90cee35
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
+@@ -0,0 +1,402 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++// MARK: - One look on several devices of the same person
++
++extension LocalVisuals {
++    /// What the devices have in common. The rest belongs to one of them: the consent, the ban and the messages in its chats.
++    static func look(_ state: State) -> State {
++        var result = state
++        result.sharesVisuals = nil
++        result.ban = nil
++        result.receivedMessages = nil
++        return result
++    }
++
++    /// Changes made on both sides since `base` stay; where they touch the same thing, this device wins.
++    /// Without `base` this device was just linked and takes everything.
++    static func mergeLook(_ state: inout State, base: State?, remote: State) {
++        guard let base else {
++            let previous = state
++            state = remote
++            state.sharesVisuals = previous.sharesVisuals
++            state.ban = previous.ban
++            state.receivedMessages = previous.receivedMessages
++            return
++        }
++        // The same that `base` and `remote` went through, or equal values could look different.
++        let local = self.decodeLook(self.encodeLook(state)) ?? state
++
++        func take<T: Equatable>(_ path: WritableKeyPath<State, T>) {
++            if local[keyPath: path] == base[keyPath: path] && base[keyPath: path] != remote[keyPath: path] {
++                state[keyPath: path] = remote[keyPath: path]
++            }
++        }
++        func takeItems<T: Equatable>(_ path: WritableKeyPath<State, [T]>) {
++            let (mine, old, new) = (local[keyPath: path], base[keyPath: path], remote[keyPath: path])
++            guard mine != old && old != new else {
++                take(path)
++                return
++            }
++            state[keyPath: path] = mine.filter { !old.contains($0) || new.contains($0) } + new.filter { !old.contains($0) && !mine.contains($0) }
++        }
++
++        take(\.isEnabled)
++        take(\.isPremium)
++        take(\.isVerified)
++        take(\.stars)
++        take(\.ton)
++        takeItems(\.gifts)
++        takeItems(\.operations)
++        take(\.walletCard)
++        state.nextGiftId = max(local.nextGiftId, remote.nextGiftId)
++        take(\.nftUsername)
++        take(\.phoneNumber)
++        take(\.ratingLevel)
++        take(\.emojiStatus)
++        take(\.emojiStatusRemoved)
++        take(\.verification)
++        take(\.usernamePrice)
++        take(\.usernameDate)
++        take(\.phonePrice)
++        take(\.phoneDate)
++        take(\.usernames)
++        take(\.usernamePlaces)
++        take(\.colors)
++        take(\.businessHoursSet)
++        take(\.businessHours)
++        take(\.businessLocationSet)
++        take(\.businessLocation)
++        take(\.rating)
++        take(\.channelId)
++        take(\.channelTitle)
++        take(\.channelSubscribers)
++        take(\.scheduled)
++        take(\.isGhost)
++        take(\.showsContactsTab)
++        take(\.showsNewsTab)
++        take(\.profileCard)
++        take(\.cardAddress)
++        take(\.collections)
++        take(\.collectionOrder)
++        take(\.pinnedGifts)
++        take(\.shownGifts)
++        take(\.sentGifts)
++        take(\.sentGrams)
++        take(\.chatThemes)
++        take(\.offers)
++        take(\.stake)
++        take(\.names)
++        take(\.aboutSet)
++        take(\.about)
++        take(\.photo)
++        take(\.birthdaySet)
++        take(\.birthday)
++        take(\.copied)
++        take(\.showsBadge)
++        let ids = (local.receivedIds ?? []) + (remote.receivedIds ?? []).filter { !(local.receivedIds ?? []).contains($0) }
++        state.receivedIds = ids.isEmpty ? nil : Array(ids.suffix(LocalVisuals.maxReceivedIds))
++    }
++
++    /// Nothing was set on that device yet: such a look must not replace one that has something.
++    static func isBlankLook(_ state: State) -> Bool {
++        var state = self.look(state)
++        state.isEnabled = false
++        state.showsBadge = nil
++        state.receivedIds = nil
++        state.nextGiftId = State().nextGiftId
++        return state == State()
++    }
++
++    static func encodeLook(_ state: State) -> Data? {
++        return try? AdaptedPostboxEncoder().encode(self.look(state))
++    }
++
++    static func decodeLook(_ data: Data?) -> State? {
++        return data.flatMap { try? AdaptedPostboxDecoder().decode(State.self, from: $0) }
++    }
++
++    func applyLook(peerId: PeerId, base: State?, remote: State) {
++        self.update(peerId: peerId) { state in
++            LocalVisuals.mergeLook(&state, base: base, remote: remote)
++        }
++    }
++}
++
++extension LocalVisualsHub {
++    public enum LinkResult {
++        case done
++        case wrongCode
++        case otherAccount
++        case failed
++    }
++
++    /// How it travels: the look and the files of its photo, which are nowhere else.
++    private struct Package: Codable {
++        var look: Data
++        var photos: [String: Data]
++    }
++
++    /// What this device and the server agreed on last.
++    private struct Agreed: Codable {
++        var version: Int
++        var look: Data?
++    }
++
++    private static func agreedKey(_ peerId: PeerId) -> String {
++        return "LocalVisualsHub.look.\(peerId.toInt64())"
++    }
++
++    private func agreed(_ peerId: PeerId) -> Agreed? {
++        return UserDefaults.standard.data(forKey: LocalVisualsHub.agreedKey(peerId)).flatMap { try? PropertyListDecoder().decode(Agreed.self, from: $0) }
++    }
++
++    private func setAgreed(_ peerId: PeerId, _ value: Agreed?) {
++        let encoder = PropertyListEncoder()
++        encoder.outputFormat = .binary
++        UserDefaults.standard.set(value.flatMap { try? encoder.encode($0) }, forKey: LocalVisualsHub.agreedKey(peerId))
++    }
++
++    private func setDevices(_ peerId: PeerId, _ value: Int?) {
++        if self.linkedDevices.with({ $0[peerId.toInt64()] }) != value {
++            let _ = self.linkedDevices.modify { current in
++                var current = current
++                current[peerId.toInt64()] = value
++                return current
++            }
++            self.linkRevision.set(1)
++        }
++    }
++
++    private static func pack(_ look: Data) -> String? {
++        guard #available(iOS 13.0, macOS 10.15, *) else {
++            return nil
++        }
++        var photos: [String: Data] = [:]
++        for size in LocalVisuals.decodeLook(look)?.photo?.sizes ?? [] {
++            photos["\(size.id)"] = try? Data(contentsOf: URL(fileURLWithPath: LocalVisuals.photoPath(size.id)))
++        }
++        let encoder = PropertyListEncoder()
++        encoder.outputFormat = .binary
++        guard let data = try? encoder.encode(Package(look: look, photos: photos)) else {
++            return nil
++        }
++        return try? (data as NSData).compressed(using: .zlib).base64EncodedString()
++    }
++
++    private static func unpack(_ text: String) -> Data? {
++        guard #available(iOS 13.0, macOS 10.15, *) else {
++            return nil
++        }
++        guard let data = Data(base64Encoded: text), let bytes = try? (data as NSData).decompressed(using: .zlib) as Data, let package = try? PropertyListDecoder().decode(Package.self, from: bytes) else {
++            return nil
++        }
++        for (id, photo) in package.photos {
++            // The name of a file is made of it.
++            if let id = Int64(id) {
++                let url = URL(fileURLWithPath: LocalVisuals.photoPath(id))
++                if !FileManager.default.fileExists(atPath: url.path) {
++                    try? photo.write(to: url, options: .atomic)
++                }
++            }
++        }
++        return package.look
++    }
++
++    /// Changes with the number of devices.
++    public var linkUpdates: Signal<Int, NoError> {
++        return self.linkRevision.get()
++    }
++
++    /// Other devices with the same look.
++    public func otherDevices(_ peerId: PeerId) -> Int {
++        return max(0, (self.linkedDevices.with { $0[peerId.toInt64()] } ?? 1) - 1)
++    }
++
++    /// Shown here and typed on the other device within ten minutes. nil when it did not work out.
++    public func makeLinkCode(account: Account) -> Signal<String?, NoError> {
++        struct Request: Encodable {
++            var state: String
++        }
++        struct Code: Decodable {
++            var code: String
++        }
++        let peerId = account.peerId
++        return deferred { () -> Signal<String?, NoError> in
++            guard let look = LocalVisuals.encodeLook(LocalVisuals.shared.state(peerId: peerId)), let state = LocalVisualsHub.pack(look), let body = try? JSONEncoder().encode(Request(state: state)) else {
++                return .single(nil)
++            }
++            return self.request(Code.self, account: account, path: "link", body: body)
++            |> map { result -> String? in
++                guard let code = result?.code, code.count == 8 else {
++                    return nil
++                }
++                if self.agreed(peerId) == nil {
++                    self.setAgreed(peerId, Agreed(version: 0, look: look))
++                    self.linkRevision.set(1)
++                }
++                return "\(code.prefix(4))-\(code.suffix(4))"
++            }
++        }
++        |> runOn(self.lookQueue)
++    }
++
++    /// The look of this device is replaced with the one of the device that showed the code.
++    public func link(account: Account, code: String) -> Signal<LinkResult, NoError> {
++        struct Request: Encodable {
++            var code: String
++            var names: [String]
++        }
++        struct Session: Decodable {
++            var token: String
++        }
++        let peerId = account.peerId
++        return account.postbox.transaction { transaction -> [String] in
++            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
++        }
++        |> mapToSignal { names -> Signal<LinkResult, NoError> in
++            guard let body = try? JSONEncoder().encode(Request(code: code, names: names)) else {
++                return .single(.failed)
++            }
++            return self.send("link/claim", body: body, token: nil)
++            |> deliverOn(self.lookQueue)
++            |> map { response -> LinkResult in
++                switch response?.status {
++                case 200:
++                    break
++                case 401:
++                    return .wrongCode
++                case 409:
++                    return .otherAccount
++                default:
++                    return .failed
++                }
++                guard let response, let session = try? JSONDecoder().decode(Session.self, from: response.data) else {
++                    return .failed
++                }
++                // In case the wrong device was asked to give up its look.
++                if let look = LocalVisuals.encodeLook(LocalVisuals.shared.state(peerId: peerId)) {
++                    UserDefaults.standard.set(look, forKey: "LocalVisualsHub.beforeLink.\(peerId.toInt64())")
++                }
++                UserDefaults.standard.set(session.token, forKey: LocalVisualsHub.tokenKey(peerId))
++                self.setAgreed(peerId, Agreed(version: 0, look: nil))
++                self.linkRevision.set(1)
++                return .done
++            }
++        }
++    }
++
++    /// Signs out everywhere else; the look stays on every device as it is.
++    public func unlinkOthers(account: Account) -> Signal<Bool, NoError> {
++        let peerId = account.peerId
++        return self.request(Done.self, account: account, path: "unlink", body: Data("{}".utf8))
++        |> deliverOn(self.lookQueue)
++        |> map { done -> Bool in
++            guard done != nil else {
++                return false
++            }
++            self.setAgreed(peerId, nil)
++            self.setDevices(peerId, nil)
++            self.linkRevision.set(1)
++            return true
++        }
++    }
++
++    private func exchangeLook(account: Account) -> Signal<Never, NoError> {
++        struct Answer: Decodable {
++            var linked: Bool
++            var devices: Int
++            var version: Int
++            var state: String?
++        }
++        let peerId = account.peerId
++        guard let agreed = self.agreed(peerId), LocalVisuals.shared.state(peerId: peerId).ban == nil else {
++            return .complete()
++        }
++        return self.request(Answer.self, account: account, path: "state?v=\(agreed.version)")
++        |> deliverOn(self.lookQueue)
++        |> mapToSignal { answer -> Signal<Never, NoError> in
++            guard let answer else {
++                if !self.isSignedIn(peerId) {
++                    self.setAgreed(peerId, nil)
++                    self.setDevices(peerId, nil)
++                    self.linkRevision.set(1)
++                }
++                return .complete()
++            }
++            guard answer.linked else {
++                self.setAgreed(peerId, nil)
++                self.setDevices(peerId, nil)
++                self.linkRevision.set(1)
++                return .complete()
++            }
++            var agreed = agreed
++            if let state = answer.state {
++                guard let look = LocalVisualsHub.unpack(state), let remote = LocalVisuals.decodeLook(look) else {
++                    // Written by a newer version of the mod: neither taken nor overwritten.
++                    return .complete()
++                }
++                // Linked the wrong way round: this look stays, and goes to the device that showed the code.
++                if agreed.look != nil || !LocalVisuals.isBlankLook(remote) {
++                    LocalVisuals.shared.applyLook(peerId: peerId, base: LocalVisuals.decodeLook(agreed.look), remote: remote)
++                }
++                if agreed.look == nil {
++                    // Agreed to in the window where the code was typed.
++                    LocalVisuals.shared.setSharing(peerId: peerId, true)
++                }
++                agreed = Agreed(version: answer.version, look: look)
++                self.setAgreed(peerId, agreed)
++            }
++            self.setDevices(peerId, answer.devices)
++            return self.sendLook(account: account, agreed: agreed)
++        }
++    }
++
++    private func sendLook(account: Account, agreed: Agreed) -> Signal<Never, NoError> {
++        struct Request: Encodable {
++            var version: Int
++            var state: String
++        }
++        struct Answer: Decodable {
++            var version: Int
++        }
++        let peerId = account.peerId
++        guard let base = LocalVisuals.decodeLook(agreed.look), let look = LocalVisuals.encodeLook(LocalVisuals.shared.state(peerId: peerId)), look != agreed.look, LocalVisuals.decodeLook(look) != base else {
++            return .complete()
++        }
++        guard let state = LocalVisualsHub.pack(look), let body = try? JSONEncoder().encode(Request(version: agreed.version, state: state)) else {
++            return .complete()
++        }
++        return self.request(Answer.self, account: account, path: "state", body: body)
++        |> deliverOn(self.lookQueue)
++        |> beforeNext { answer in
++            // Refused when the other device was first: the next exchange brings its changes.
++            if let answer {
++                self.setAgreed(peerId, Agreed(version: answer.version, look: look))
++            }
++        }
++        |> ignoreValues
++    }
++
++    func managedLook(account: Account) -> Signal<Never, NoError> {
++        let peerId = account.peerId
++        return self.linkRevision.get()
++        |> deliverOn(self.lookQueue)
++        |> map { _ in self.agreed(peerId) != nil }
++        |> distinctUntilChanged
++        |> map { isLinked -> Signal<Never, NoError> in
++            guard isLinked else {
++                return .complete()
++            }
++            return LocalVisuals.shared.signal(peerId: peerId)
++            |> map { _ -> Signal<Never, NoError> in
++                let exchange = deferred { self.exchangeLook(account: account) } |> runOn(self.lookQueue)
++                return (.complete() |> delay(1.0, queue: self.lookQueue))
++                |> then((exchange |> then(.complete() |> suspendAwareDelay(10.0, queue: self.lookQueue))) |> restart)
++            }
++            |> switchToLatest
++        }
++        |> switchToLatest
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
@@ -6146,10 +6614,10 @@ index 00000000..076d34df
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
 new file mode 100644
-index 00000000..7704b316
+index 00000000..4ed76551
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,315 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -6163,9 +6631,11 @@ index 00000000..7704b316
 +        var id: Int32
 +        /// The chat was not in the list before it.
 +        var opensChat: Bool?
++        /// What it came with; nil before several devices could share one look.
++        var event: String?
 +    }
 +
-+    private static let maxReceivedIds = 500
++    static let maxReceivedIds = 500
 +
 +    func isSharing(_ peerId: PeerId) -> Bool {
 +        let state = self.state(peerId: peerId)
@@ -6286,20 +6756,25 @@ index 00000000..7704b316
 +            }
 +            return isNew
 +        }
++        // The gift itself can come with the look from another device, but every device has chats of its own.
++        func needsMessage() -> Bool {
++            return !(self.state(peerId: peerId).receivedMessages ?? []).contains(where: { $0.event == id })
++        }
 +        if let grams = event.grams {
-+            guard accept() else {
++            let isNew = accept()
++            guard isNew || needsMessage() else {
 +                return .single(true)
 +            }
 +            let address = LocalVisuals.walletAddress
 +            self.update(peerId: peerId) { state in
 +                let (balance, overflow) = (state.ton ?? 0).addingReportingOverflow(grams.amount)
-+                guard !overflow else {
++                guard isNew, !overflow else {
 +                    return
 +                }
 +                state.ton = balance
 +                state.operations.append(Operation(id: id, isTon: true, amount: grams.amount, date: date, kind: .transfer, title: nil, peerId: senderId.toInt64(), gift: nil, address: address, comment: grams.comment))
 +            }
-+            return self.storeReceived(account: account, from: senderId, date: date, action: .gramTransfer(amount: grams.amount, peerAddress: address, transactionId: id, comment: grams.comment, commentEncrypted: false, onrampProviderName: nil))
++            return self.storeReceived(account: account, event: id, from: senderId, date: date, action: .gramTransfer(amount: grams.amount, peerAddress: address, transactionId: id, comment: grams.comment, commentEncrypted: false, onrampProviderName: nil))
 +            |> map { true }
 +        }
 +        guard let shared = event.gift else {
@@ -6310,17 +6785,20 @@ index 00000000..7704b316
 +            guard let gift = gifts.first?.gift.gift else {
 +                return .single(false)
 +            }
-+            guard accept() else {
++            let isNew = accept()
++            guard isNew || needsMessage() else {
 +                return .single(true)
 +            }
 +            let isHidden = shared.hidden == true
-+            self.addGift(peerId: peerId, gift: gift, fromPeerId: isHidden ? nil : senderId, text: shared.text, entities: nil, nameHidden: isHidden, date: date)
-+            return self.storeReceived(account: account, from: senderId, date: date, action: self.giftAction(gift, text: shared.text, entities: nil, hideName: isHidden, isTransferred: event.transferred == true))
++            if isNew {
++                self.addGift(peerId: peerId, gift: gift, fromPeerId: isHidden ? nil : senderId, text: shared.text, entities: nil, nameHidden: isHidden, date: date)
++            }
++            return self.storeReceived(account: account, event: id, from: senderId, date: date, action: self.giftAction(gift, text: shared.text, entities: nil, hideName: isHidden, isTransferred: event.transferred == true))
 +            |> map { true }
 +        }
 +    }
 +
-+    private func storeReceived(account: Account, from senderId: PeerId, date: Int32, action: TelegramMediaActionType) -> Signal<Void, NoError> {
++    private func storeReceived(account: Account, event: String, from senderId: PeerId, date: Int32, action: TelegramMediaActionType) -> Signal<Void, NoError> {
 +        return account.postbox.transaction { transaction -> ReceivedMessage? in
 +            // Someone never met on this device has no chat to put the message in; the profile and the wallet still show it.
 +            guard transaction.getPeer(senderId) != nil else {
@@ -6328,7 +6806,7 @@ index 00000000..7704b316
 +            }
 +            let opensChat = transaction.getPeerChatListInclusion(senderId) == .notIncluded
 +            return self.storeMessage(transaction: transaction, accountPeerId: account.peerId, peerId: senderId, media: TelegramMediaAction(action: action), timestamp: date, isIncoming: true).map { id in
-+                return ReceivedMessage(peerId: id.peerId.toInt64(), id: id.id, opensChat: opensChat ? true : nil)
++                return ReceivedMessage(peerId: id.peerId.toInt64(), id: id.id, opensChat: opensChat ? true : nil, event: event)
 +            }
 +        }
 +        |> beforeNext { message in
@@ -6457,7 +6935,7 @@ index 00000000..7704b316
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..73961a21
+index 00000000..f710e949
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -6467,7 +6945,7 @@ index 00000000..73961a21
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.4"
++    public static let version = "1.5"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
