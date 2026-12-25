@@ -394,10 +394,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..108dea4a
+index 00000000..349a86d0
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1425 @@
+@@ -0,0 +1,1404 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -902,7 +902,7 @@ index 00000000..108dea4a
 +    }
 +
 +    func ask(_ title: String, subtitle: String, value: String?, placeholder: String, limit: Int = 1000, apply: @escaping (String) -> Void) {
-+        presentImpl?(promptController(context: context, text: title, titleFont: .bold, subtitle: subtitle, value: value, placeholder: placeholder, characterLimit: limit, apply: { value in
++        presentImpl?(promptController(context: context, text: title, titleFont: .bold, subtitle: subtitle, value: value, placeholder: placeholder, characterLimit: limit, maxInputHeight: 150.0, apply: { value in
 +            if let value {
 +                apply(value.trimmingCharacters(in: .whitespacesAndNewlines))
 +            }
@@ -1268,38 +1268,17 @@ index 00000000..108dea4a
 +    }
 +
 +    func addGifts(_ text: String) {
-+        var slugs: [String] = []
-+        for part in text.components(separatedBy: CharacterSet(charactersIn: " ,;\n\t")) where !part.isEmpty {
-+            let path = part.components(separatedBy: CharacterSet(charactersIn: "?#"))[0]
-+            if let slug = path.components(separatedBy: "/").last(where: { !$0.isEmpty }), slug.contains("-"), !slugs.contains(slug) {
-+                slugs.append(slug)
-+            }
-+        }
-+        slugs = Array(slugs.prefix(100))
++        let slugs = LocalVisuals.giftSlugs(in: text)
 +        guard !slugs.isEmpty else {
 +            showInfo("Не вижу ссылок. Нужен вид t.me/nft/PlushPepe-1.")
 +            return
 +        }
-+        let signals = slugs.map { slug -> Signal<StarGift.UniqueGift?, NoError> in
-+            return context.engine.payments.getUniqueStarGift(slug: slug)
-+            |> map(Optional.init)
-+            |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in
-+                return .single(nil)
-+            }
-+            |> take(1)
++        if slugs.count > 5 {
++            showInfo("Нашёл ссылок: \(slugs.count). Добавляю…")
 +        }
-+        var loaded = 0
-+        var queue: Signal<StarGift.UniqueGift?, NoError> = .complete()
-+        for signal in signals {
-+            queue = queue |> then(signal)
-+        }
-+        actionsDisposable.add((queue |> deliverOnMainQueue).startStrict(next: { gift in
-+            if let gift {
-+                loaded += 1
-+                LocalVisuals.shared.addGift(peerId: peerId, gift: .unique(gift), fromPeerId: nil)
-+            }
-+        }, completed: {
-+            showInfo("Добавлено подарков: \(loaded) из \(slugs.count).")
++        actionsDisposable.add((LocalVisuals.shared.addGifts(account: context.account, slugs: slugs)
++        |> deliverOnMainQueue).startStrict(next: { result in
++            showInfo(LocalVisuals.addedText(result))
 +        }))
 +    }
 +
@@ -1738,7 +1717,7 @@ index 00000000..108dea4a
 +        case .clearHistory:
 +            LocalVisuals.shared.clearOperations(peerId: peerId)
 +        case .addLinks:
-+            ask("Ссылки на NFT", subtitle: "До 100 штук через пробел", value: nil, placeholder: "t.me/nft/PlushPepe-1", limit: 8000, apply: addGifts)
++            ask("Ссылки на NFT", subtitle: "Вставь сразу весь список, до \(LocalVisuals.maxLinks) штук", value: nil, placeholder: "t.me/nft/PlushPepe-1", limit: 20000, apply: addGifts)
 +        case .giftCatalog:
 +            if state.isEnabled && state.stars != nil {
 +                pushImpl?(context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: [], hasBirthday: false, completion: nil))
@@ -2026,6 +2005,26 @@ index 549dd26c..1495b31b 100644
          #endif
          return query
      }
+diff --git a/submodules/PromptUI/Sources/PromptController.swift b/submodules/PromptUI/Sources/PromptController.swift
+index 27f583ce..3a3a6deb 100644
+--- a/submodules/PromptUI/Sources/PromptController.swift
++++ b/submodules/PromptUI/Sources/PromptController.swift
+@@ -211,6 +211,7 @@ public func promptController(
+     placeholder: String? = nil,
+     characterLimit: Int = 1000,
+     displayCharacterLimit: Bool = false,
++    maxInputHeight: CGFloat? = nil,
+     apply: @escaping (String?) -> Void,
+     dismissed: @escaping () -> Void = {}
+ ) -> ViewController {
+@@ -251,6 +252,7 @@ public func promptController(
+                 initialValue: value.flatMap { NSAttributedString(string: $0) },
+                 placeholder: placeholder ?? "",
+                 characterLimit: characterLimit,
++                maxHeight: maxInputHeight,
+                 formatMenuAvailability: .none,
+                 emptyLineHandling: .notAllowed,
+                 isInitiallyFocused: true,
 diff --git a/submodules/SettingsUI/Sources/UsernameSetupController.swift b/submodules/SettingsUI/Sources/UsernameSetupController.swift
 index 524e459c..dbcbdfeb 100644
 --- a/submodules/SettingsUI/Sources/UsernameSetupController.swift
@@ -5462,6 +5461,95 @@ index 00000000..d90cee35
 +        |> switchToLatest
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift
+new file mode 100644
+index 00000000..3cf7fbdf
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift
+@@ -0,0 +1,83 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++extension LocalVisuals {
++    public struct AddedGifts {
++        public let added: Int
++        public let repeated: Int
++        public let missing: [String]
++    }
++
++    public static let maxLinks = 300
++
++    /// A paste into a field can lose the line breaks, so the links are found even when they are glued together.
++    public static func giftSlugs(in text: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "[A-Za-z][A-Za-z0-9]*-[0-9]{1,9}") else {
++            return []
++        }
++        let source = text as NSString
++        var known = Set<String>()
++        var result: [String] = []
++        for match in expression.matches(in: text, range: NSRange(location: 0, length: source.length)) {
++            let slug = source.substring(with: match.range)
++            if known.insert(slug.lowercased()).inserted {
++                result.append(slug)
++            }
++        }
++        return Array(result.prefix(LocalVisuals.maxLinks))
++    }
++
++    /// The first link becomes the first gift. The ones that are already in the profile are skipped.
++    public func addGifts(account: Account, slugs: [String]) -> Signal<AddedGifts, NoError> {
++        let peerId = account.peerId
++        let present = Set(self.state(peerId: peerId).gifts.compactMap { item -> String? in
++            guard case let .unique(gift) = item.gift.gift else {
++                return nil
++            }
++            return gift.slug.lowercased()
++        })
++        let wanted = slugs.filter { !present.contains($0.lowercased()) }
++
++        func load(_ slug: String) -> Signal<(String, StarGift.UniqueGift?), NoError> {
++            return self.loadCollectible(account: account, slug: slug)
++            |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++            |> map { (slug, $0) }
++        }
++        // A few at a time: one by one is long, all at once is a flood for the server.
++        var queue: Signal<[(String, StarGift.UniqueGift?)], NoError> = .single([])
++        for start in stride(from: 0, to: wanted.count, by: 5) {
++            let part = combineLatest(wanted[start ..< min(start + 5, wanted.count)].map(load))
++            queue = queue |> mapToSignal { loaded in
++                return part |> take(1) |> map { loaded + $0 }
++            }
++        }
++        return queue
++        |> deliverOnMainQueue
++        |> map { loaded -> AddedGifts in
++            let gifts = loaded.compactMap { $0.1 }
++            if !gifts.isEmpty {
++                self.update(peerId: peerId) { state in
++                    let date = LocalVisuals.timestamp()
++                    let items = gifts.map { gift in
++                        return Gift(gift: LocalVisuals.savedGift(.unique(gift.withLocalOwner(peerId)), reference: LocalVisuals.nextReference(&state, peerId: peerId), text: nil, entities: nil, nameHidden: false, date: date), fromPeerId: nil)
++                    }
++                    state.gifts.insert(contentsOf: items, at: 0)
++                }
++            }
++            return AddedGifts(added: gifts.count, repeated: slugs.count - wanted.count, missing: loaded.filter { $0.1 == nil }.map { $0.0 })
++        }
++    }
++
++    public static func addedText(_ result: AddedGifts) -> String {
++        var text = "Добавлено подарков: \(result.added)."
++        if result.repeated > 0 {
++            text += " Уже были: \(result.repeated)."
++        }
++        if !result.missing.isEmpty {
++            text += " Не нашлись: \(result.missing.prefix(5).joined(separator: ", "))"
++            text += result.missing.count > 5 ? " и ещё \(result.missing.count - 5)." : "."
++        }
++        return text
++    }
++}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
 new file mode 100644
 index 00000000..ceed606d
@@ -6906,7 +6994,7 @@ index 00000000..a2eb2957
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
 new file mode 100644
-index 00000000..152cd4f5
+index 00000000..4d5ede60
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
 @@ -0,0 +1,99 @@
@@ -6930,7 +7018,7 @@ index 00000000..152cd4f5
 +        return "\(title.filter { $0.isLetter || $0.isNumber })-\(number)"
 +    }
 +
-+    private func loadCollectible(account: Account, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
++    func loadCollectible(account: Account, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
 +        return _internal_loadUniqueStarGift(accountPeerId: account.peerId, postbox: account.postbox, network: account.network, slug: slug)
 +        |> take(1)
 +        |> map(Optional.init)
@@ -7494,7 +7582,7 @@ index 00000000..16e4e120
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..e7e89c9f
+index 00000000..06e8087a
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -7504,7 +7592,7 @@ index 00000000..e7e89c9f
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.6"
++    public static let version = "1.6.1"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
