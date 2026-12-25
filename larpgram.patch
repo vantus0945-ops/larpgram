@@ -202,10 +202,10 @@ index 044aa755..071a62d4 100644
                      return .premium
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsBan.swift b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
 new file mode 100644
-index 00000000..cf5c058c
+index 00000000..edc4cec4
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,174 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -313,6 +313,59 @@ index 00000000..cf5c058c
 +    ])
 +}
 +
++extension LocalVisualsHub.Badge {
++    var title: String {
++        switch self {
++        case .member:
++            return "Обычная"
++        case .supporter:
++            return "Поддержал мод"
++        case .owner:
++            return "Владелец мода"
++        case .telegram:
++            return "Команда Telegram"
++        }
++    }
++}
++
++/// Lets the owner of the mod choose a mark for a person. It is only a picture and gives no rights.
++public func presentLocalVisualsMark(context: AccountContext, peer: EnginePeer, completion: @escaping () -> Void = {}) {
++    let name = peer.compactDisplayTitle
++    chooseLocalVisualsMark(context: context, name: name, give: { LocalVisualsHub.shared.giveMark(account: context.account, peerId: peer.id, $0) }, completion: completion)
++}
++
++/// For a person known only by the username from the list.
++func presentLocalVisualsMark(context: AccountContext, person: String, completion: @escaping () -> Void) {
++    chooseLocalVisualsMark(context: context, name: "@\(person)", give: { LocalVisualsHub.shared.giveMark(account: context.account, names: [person], $0) }, completion: completion)
++}
++
++private func chooseLocalVisualsMark(context: AccountContext, name: String, give: @escaping (LocalVisualsHub.Badge) -> Signal<LocalVisualsHub.BanResult, NoError>, completion: @escaping () -> Void) {
++    let marks: [LocalVisualsHub.Badge] = [.member, .supporter, .owner, .telegram]
++    choose(context, title: "Какую галочку дать \(name)? Её увидят все, у кого стоит наш мод. Прав она не даёт.", marks.map { mark in
++        (mark.title, false, {
++            let _ = (give(mark)
++            |> deliverOnMainQueue).start(next: { result in
++                switch result {
++                case .done:
++                    switch mark {
++                    case .member:
++                        showInfo(context, "Выданная галочка снята. Обычная есть у всех, кто пользуется модом.")
++                    case .telegram:
++                        showInfo(context, "Готово: у \(name) галочка «\(mark.title)».")
++                    case .supporter, .owner:
++                        showInfo(context, "Готово: галочка «\(mark.title)» у \(name) видна, пока человек пользуется модом.")
++                    }
++                    completion()
++                case .noUsername:
++                    showInfo(context, "У \(name) нет юзернейма, а мод знает людей только по нему.")
++                case .failed:
++                    showInfo(context, "Не получилось. Проверь интернет и попробуй ещё раз.")
++                }
++            })
++        })
++    })
++}
++
 +/// What the mark next to a name means, shown after a tap on it; nil when there is nothing to tell.
 +public func localVisualsMarkInfo(context: AccountContext, peerId: EnginePeer.Id, isOfficial: Bool) -> ViewController? {
 +    guard let text = LocalVisuals.shared.markText(peerId: peerId, isOfficial: isOfficial) else {
@@ -329,10 +382,10 @@ index 00000000..cf5c058c
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..ef005bf5
+index 00000000..08a5807d
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1332 @@
+@@ -0,0 +1,1349 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -365,7 +418,6 @@ index 00000000..ef005bf5
 +    case contactsTab
 +    case callsTab
 +    case newsTab
-+    case share
 +    case badge
 +    case part(LocalVisuals.ProfilePart)
 +}
@@ -396,6 +448,10 @@ index 00000000..ef005bf5
 +    case clearAll
 +    case bans
 +    case addBan
++    case connect
++    case marks
++    case addMark
++    case marked(String)
 +    case banned(String)
 +    case ownBan
 +    case checkOwnBan
@@ -500,7 +556,7 @@ index 00000000..ef005bf5
 +    }
 +}
 +
-+private func localVisualsEntries(state: LocalVisuals.State, isSigningIn: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool) -> [LocalVisualsEntry] {
++private func localVisualsEntries(state: LocalVisuals.State, isConnected: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool) -> [LocalVisualsEntry] {
 +    var entries: [LocalVisualsEntry] = []
 +    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
 +        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
@@ -527,16 +583,18 @@ index 00000000..ef005bf5
 +    }
 +
 +    add(0, .toggle(.enabled, "Визуал", state.isEnabled))
-+    let visibility = state.sharesVisuals == true ? "Видно тебе и людям с нашим модом." : "Видно только на этом телефоне."
++    let visibility = isConnected ? "Видно тебе и людям с нашим модом." : "Видно только на этом телефоне."
 +    add(0, .footer("\(visibility) Выключи — сразу покажется настоящее. Пока визуал включён, настоящие звёзды, GRAM и подарки потратить нельзя."))
 +
 +    if LocalVisualsHub.shared.isAvailable {
 +        add(7, .header("НАШ МОД"))
-+        add(7, .toggle(.share, "Общий визуал", state.sharesVisuals == true || isSigningIn))
-+        if state.sharesVisuals == true {
++        if !isConnected {
++            add(7, .button(.connect, "Подключиться", false))
++        } else {
 +            add(7, .toggle(.badge, "Наша галочка", state.showsBadge != false))
 +        }
 +        if isOwner {
++            add(7, .button(.marks, "Выдать галочку", false))
 +            add(7, .button(.bans, "Баны", false))
 +        }
 +        if !LocalVisualsHub.botName.isEmpty {
@@ -660,6 +718,37 @@ index 00000000..ef005bf5
 +    return entries
 +}
 +
++private enum LocalVisualsMarks: Equatable {
++    case loading
++    case failed
++    case list([LocalVisualsHub.GivenMark])
++}
++
++private func marksEntries(_ marks: LocalVisualsMarks) -> [LocalVisualsEntry] {
++    var entries: [LocalVisualsEntry] = []
++    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
++        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
++    }
++    add(0, .button(.addMark, "Выдать по юзернейму", false))
++    add(0, .footer("Обычная галочка появляется сама у всех, кто пользуется модом. «Команда Telegram» видна и у тех, кто модом не пользуется, остальные только у людей с модом."))
++    switch marks {
++    case .loading:
++        add(1, .footer("Загружаю…"))
++    case .failed:
++        add(1, .footer("Список не загрузился. Проверь интернет и открой его ещё раз."))
++    case let .list(list):
++        if list.isEmpty {
++            add(1, .footer("Пока никому не выдано."))
++        } else {
++            add(1, .header("ВЫДАНЫ"))
++            for item in list {
++                add(1, .value(.marked(item.person), "@\(item.person)", LocalVisualsHub.Badge(rawValue: item.mark)?.title ?? item.mark))
++            }
++        }
++    }
++    return entries
++}
++
 +private func operationText(_ item: LocalVisuals.Operation) -> String {
 +    let value = item.isTon ? gramsText(item.amount) : "\(item.amount)"
 +    return (item.amount > 0 ? "+" : "") + value + (item.isTon ? " GRAM" : " ⭐️")
@@ -741,6 +830,7 @@ index 00000000..ef005bf5
 +    case main
 +    case operations
 +    case bans
++    case marks
 +    case copy(EnginePeer)
 +}
 +
@@ -753,10 +843,9 @@ index 00000000..ef005bf5
 +    let actionsDisposable = DisposableSet()
 +    let parts = Atomic<Set<LocalVisuals.ProfilePart>>(value: Set(LocalVisuals.ProfilePart.allCases))
 +    let partsPromise = ValuePromise(Set(LocalVisuals.ProfilePart.allCases), ignoreRepeated: true)
-+    // Keeps the switch on while its sheet is open, so that it turns back off when the sheet is cancelled.
-+    let isSigningIn = ValuePromise(false, ignoreRepeated: true)
 +    let bans = Atomic<LocalVisualsBans>(value: .loading)
 +    let bansPromise = ValuePromise(LocalVisualsBans.loading, ignoreRepeated: true)
++    let marksPromise = ValuePromise(LocalVisualsMarks.loading, ignoreRepeated: true)
 +    var dismissImpl: (() -> Void)?
 +
 +    var presentImpl: ((ViewController) -> Void)?
@@ -1076,53 +1165,19 @@ index 00000000..ef005bf5
 +        })
 +    }
 +
-+    func signIn() {
-+        var isStarted = false
-+        isSigningIn.set(true)
-+        showSheet("Общий визуал: люди с модом увидят твои подарки и галочку, а подарки и GRAM будут приходить в чаты. Деньги и подарки тут ненастоящие, продавать и покупать за них нельзя.\n\nЧтобы подтвердить, что юзернейм твой, мод на несколько секунд поставит код в твоё настоящее «О себе» и вернёт всё как было.", [
-+            ("Включить", false, {
-+                isStarted = true
-+                showInfo("Подтверждаю юзернейм, это до 30 секунд…")
-+                actionsDisposable.add((LocalVisualsHub.shared.signIn(account: context.account)
-+                |> deliverOnMainQueue).startStrict(next: { result in
-+                    defer {
-+                        isSigningIn.set(false)
-+                    }
-+                    switch result {
-+                    case .done:
-+                        update { state in
-+                            state.isEnabled = true
-+                            state.sharesVisuals = true
-+                        }
-+                        actionsDisposable.add((LocalVisualsHub.shared.checkBan(account: context.account)
-+                        |> deliverOnMainQueue).startStrict(next: { _ in
-+                            // About a ban its own screen tells, opened by ApplicationContext.
-+                            if LocalVisuals.shared.state(peerId: peerId).ban == nil {
-+                                showInfo("Готово, общий визуал включён.")
-+                            }
-+                        }))
-+                    case .noUsername:
-+                        showInfo("Сначала поставь себе настоящий юзернейм в настройках Telegram.")
-+                    case .notVisible:
-+                        showInfo("Код не виден. Открой «О себе» для всех: Конфиденциальность → О себе, и попробуй ещё раз.")
-+                    case .failed:
-+                        showInfo("Не получилось. Проверь интернет и попробуй ещё раз.")
-+                    }
-+                }))
-+            })
-+        ], dismissed: {
-+            if !isStarted {
-+                isSigningIn.set(false)
-+            }
-+        })
-+    }
-+
 +    func loadBans() {
 +        actionsDisposable.add((LocalVisualsHub.shared.bans(account: context.account)
 +        |> deliverOnMainQueue).startStrict(next: { list in
 +            let value = list.flatMap(LocalVisualsBans.list) ?? .failed
 +            let _ = bans.swap(value)
 +            bansPromise.set(value)
++        }))
++    }
++
++    func loadMarks() {
++        actionsDisposable.add((LocalVisualsHub.shared.marks(account: context.account)
++        |> deliverOnMainQueue).startStrict(next: { list in
++            marksPromise.set(list.flatMap(LocalVisualsMarks.list) ?? .failed)
 +        }))
 +    }
 +
@@ -1333,10 +1388,6 @@ index 00000000..ef005bf5
 +            })
 +            return
 +        }
-+        if flag == .share, value, !LocalVisualsHub.shared.isSignedIn(peerId) {
-+            signIn()
-+            return
-+        }
 +        if flag == .callsTab {
 +            let _ = updateCallListSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withUpdatedShowTab(value) }).start()
 +            return
@@ -1355,8 +1406,6 @@ index 00000000..ef005bf5
 +                state.showsContactsTab = value
 +            case .newsTab:
 +                state.showsNewsTab = value
-+            case .share:
-+                state.sharesVisuals = value
 +            case .badge:
 +                state.showsBadge = value
 +            case .part, .callsTab:
@@ -1495,6 +1544,22 @@ index 00000000..ef005bf5
 +            })
 +        case let .banned(person):
 +            editBan(person)
++        case .connect:
++            presentLocalVisualsWelcome(context: context)
++        case .marks:
++            pushImpl?(localVisualsController(context: context, page: .marks))
++        case .addMark:
++            ask("Кому выдать галочку", subtitle: "Юзернейм", value: nil, placeholder: "@username", limit: 64, apply: { text in
++                resolve(text, apply: { peer in
++                    guard case .user = peer, peer.id != peerId else {
++                        showInfo("Выдать можно только другому человеку: у тебя галочка владельца.")
++                        return
++                    }
++                    presentLocalVisualsMark(context: context, peer: peer, completion: loadMarks)
++                })
++            })
++        case let .marked(person):
++            presentLocalVisualsMark(context: context, person: person, completion: loadMarks)
 +        case .ownBan:
 +            if let controller = localVisualsBanScreen(context: context) {
 +                pushImpl?(controller)
@@ -1503,7 +1568,7 @@ index 00000000..ef005bf5
 +            if LocalVisualsHub.shared.isSignedIn(peerId) {
 +                checkOwnBan()
 +            } else {
-+                signIn()
++                presentLocalVisualsWelcome(context: context)
 +            }
 +        case .donate:
 +            showSheet("Это настоящая оплата звёздами Telegram. Визуал выключится, иначе он её заблокирует. После оплаты включи его снова.", [
@@ -1619,21 +1684,24 @@ index 00000000..ef005bf5
 +        context.sharedContext.presentationData,
 +        LocalVisuals.shared.signal(peerId: peerId),
 +        partsPromise.get(),
-+        isSigningIn.get(),
 +        showsCallsTab,
 +        newsIsAvailable,
-+        bansPromise.get()
++        bansPromise.get(),
++        marksPromise.get()
 +    )
-+    |> map { presentationData, state, parts, isSigningIn, showsCallsTab, newsIsAvailable, bans -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, state, parts, showsCallsTab, newsIsAvailable, bans, marks -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let title: String
 +        let entries: [LocalVisualsEntry]
 +        switch page {
 +        case .main:
 +            title = "Визуал"
-+            entries = localVisualsEntries(state: state, isSigningIn: isSigningIn, showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId))
++            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId))
 +        case .bans:
 +            title = "Баны"
 +            entries = bansEntries(bans)
++        case .marks:
++            title = "Галочки"
++            entries = marksEntries(marks)
 +        case .operations:
 +            title = "Мои операции"
 +            entries = operationsEntries(state: state)
@@ -1651,6 +1719,8 @@ index 00000000..ef005bf5
 +
 +    if case .bans = page {
 +        loadBans()
++    } else if case .marks = page {
++        loadMarks()
 +    }
 +
 +    let controller = ItemListController(context: context, state: signal)
@@ -1664,6 +1734,81 @@ index 00000000..ef005bf5
 +        controller?.push(value)
 +    }
 +    return controller
++}
+diff --git a/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift b/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift
+new file mode 100644
+index 00000000..279666a0
+--- /dev/null
++++ b/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift
+@@ -0,0 +1,69 @@
++import Foundation
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import PresentationDataUtils
++import AccountContext
++import UndoUI
++
++public func localVisualsIsConnected(_ peerId: EnginePeer.Id) -> Bool {
++    return LocalVisualsHub.shared.isSignedIn(peerId) && LocalVisuals.shared.state(peerId: peerId).sharesVisuals == true
++}
++
++/// Everybody's visuals are shared, there is no switch. But the text in "about" is changed for a moment, and the look leaves the phone:
++/// so nothing is sent before the person has read this and agreed.
++public func presentLocalVisualsWelcome(context: AccountContext) {
++    let peerId = context.account.peerId
++    guard LocalVisualsHub.shared.isAvailable, !localVisualsIsConnected(peerId), LocalVisuals.shared.state(peerId: peerId).ban == nil else {
++        return
++    }
++
++    func showInfo(_ text: String) {
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in
++            return false
++        }), on: .root)
++    }
++
++    func share() {
++        LocalVisuals.shared.update(peerId: peerId) { state in
++            state.isEnabled = true
++            state.sharesVisuals = true
++        }
++        let _ = (LocalVisualsHub.shared.checkBan(account: context.account)
++        |> deliverOnMainQueue).start(next: { _ in
++            // About a ban its own screen tells, opened by ApplicationContext.
++            if LocalVisuals.shared.state(peerId: peerId).ban == nil {
++                showInfo("Готово. Меню мода: три быстрых нажатия на вкладку «Чаты».")
++            }
++        })
++    }
++
++    func connect() {
++        if LocalVisualsHub.shared.isSignedIn(peerId) {
++            share()
++            return
++        }
++        showInfo("Подтверждаю юзернейм, это до 30 секунд…")
++        let _ = (LocalVisualsHub.shared.signIn(account: context.account)
++        |> deliverOnMainQueue).start(next: { result in
++            switch result {
++            case .done:
++                share()
++            case .noUsername:
++                showInfo("Сначала поставь себе настоящий юзернейм в настройках Telegram, потом открой меню мода: три нажатия на «Чаты».")
++            case .notVisible:
++                showInfo("Код не виден. Открой «О себе» для всех: Конфиденциальность → О себе, и попробуй ещё раз из меню мода.")
++            case .failed:
++                showInfo("Не получилось. Проверь интернет и попробуй ещё раз из меню мода.")
++            }
++        })
++    }
++
++    let text = "Люди с этим модом видят оформление, подарки и галочки друг друга, а подарки и GRAM из мода приходят в чаты. Всё это ненастоящее: продавать и покупать за такое нельзя.\n\nДля этого твой юзернейм и оформление из мода хранятся на сервере мода. Чтобы подтвердить, что юзернейм твой, мод на несколько секунд поставит код в твоё настоящее «О себе» и вернёт всё как было."
++    context.sharedContext.mainWindow?.present(textAlertController(context: context, title: "Это Larpgram", text: text, actions: [
++        TextAlertAction(type: .genericAction, title: "Позже", action: {}),
++        TextAlertAction(type: .defaultAction, title: "Продолжить", action: connect)
++    ], dismissOnOutsideTap: false), on: .root)
 +}
 diff --git a/submodules/InAppPurchaseManager/Sources/InAppPurchaseManager.swift b/submodules/InAppPurchaseManager/Sources/InAppPurchaseManager.swift
 index 9248b1e7..85bfffb0 100644
@@ -3755,10 +3900,10 @@ index 00000000..fdad3960
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..3f0021b1
+index 00000000..d4ebc59e
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,782 @@
+@@ -0,0 +1,831 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3772,6 +3917,8 @@ index 00000000..3f0021b1
 +        case member
 +        case supporter
 +        case owner
++        /// Works on Telegram; says nothing about the mod.
++        case telegram
 +
 +        var fileId: Int64 {
 +            switch self {
@@ -3781,6 +3928,8 @@ index 00000000..3f0021b1
 +                return 7_300_000_000_000_012
 +            case .owner:
 +                return 7_300_000_000_000_013
++            case .telegram:
++                return 7_300_000_000_000_014
 +            }
 +        }
 +
@@ -3792,11 +3941,13 @@ index 00000000..3f0021b1
 +                return "Этот человек поддержал наш мод."
 +            case .owner:
 +                return "Это владелец нашего мода."
++            case .telegram:
++                return "Команда Telegram. К нашему моду отношения не имеет."
 +            }
 +        }
 +
 +        static func badge(fileId: Int64) -> Badge? {
-+            return [Badge.member, .supporter, .owner].first(where: { $0.fileId == fileId })
++            return [Badge.member, .supporter, .owner, .telegram].first(where: { $0.fileId == fileId })
 +        }
 +    }
 +
@@ -4326,6 +4477,47 @@ index 00000000..3f0021b1
 +        |> map { $0 != nil }
 +    }
 +
++    public struct GivenMark: Decodable, Equatable {
++        public var person: String
++        public var mark: String
++    }
++
++    /// Marks the owner gave by hand, and the team of Telegram.
++    public func marks(account: Account) -> Signal<[GivenMark]?, NoError> {
++        struct List: Decodable {
++            var marks: [GivenMark]
++        }
++        return self.request(List.self, account: account, path: "marks")
++        |> map { $0?.marks }
++    }
++
++    /// `.member` takes the given mark back.
++    public func giveMark(account: Account, peerId: PeerId, _ mark: Badge) -> Signal<BanResult, NoError> {
++        return account.postbox.transaction { transaction -> [String] in
++            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
++        }
++        |> mapToSignal { names -> Signal<BanResult, NoError> in
++            return self.giveMark(account: account, names: names, mark)
++        }
++    }
++
++    public func giveMark(account: Account, names: [String], _ mark: Badge) -> Signal<BanResult, NoError> {
++        struct Request: Encodable {
++            var names: [String]
++            var mark: String
++        }
++        guard !names.isEmpty, let body = try? JSONEncoder().encode(Request(names: names, mark: mark == .member ? "" : mark.rawValue)) else {
++            return .single(.noUsername)
++        }
++        return self.request(Done.self, account: account, path: "mark", body: body)
++        |> map { $0 == nil ? .failed : .done }
++        |> beforeNext { _ in
++            if LocalVisuals.shared.isSharing(account.peerId) {
++                let _ = self.updateBadges(account: account).start()
++            }
++        }
++    }
++
 +    private func refresh(account: Account, peerId: PeerId) {
 +        guard LocalVisuals.shared.isSharing(account.peerId) else {
 +            return
@@ -4360,6 +4552,8 @@ index 00000000..3f0021b1
 +            return "H4sIAAAAAAACE9VZ23LbOAz9Fz5TGoJ3+Vc8fvBunMs2bTKWu91MJv++AG+mZLu1JW0n++BIIogDEASOQOWdHR56tgLO/mYrZlrTSsbZ/Z6trODs6ZWt8PKCF/B484OtDEjOHtP121dU6r+/vr7sD7s9Kt7d3QWNbd/vDoi73nD2vH3b7en+vYifvt0Fm4c3ttJnYPp9EG9f4uyRF/0hPP/xNVz6x+3rLsITHHsggKfDcaB/xIEvOOOdbYPGF7rF5a7XohVc+VZs+LrR0EregGw1PUnRet4o10p8ommN1K3H+4Gg0sGFPhGkp7mmqIGPeACt5SJZIgTXWrrvynAwAhrvEeqFoJoRVpTy9VGnQqoMFLsI9CdbHfbfdx8fHzyF4/6ZheEqGmtADdEqqx1erDKKw+YjeFHNAiFwjHamYOFOnMUqv0soPwZjUuLQM+JgSj3/hZdi4ECb+ZomQzSAIkoE3Hl80EJzcDZG/539g0O4EHx8I1eK+eG42MRwsFUnE4zCRNC3o5BoO1w/RpJG+584TVMGpvQFU/rEYZUgMIwcf1NhnI4wuP5OTgXJwZu0nE3MpYsxasBO9cuYFCM7d2UNTFzZac7T8ESGkr41xBVKtB1HxlCBUAzWeyNd2xV28JEIasFRJfOTpamqaIEKrIZU4zI9KdI3raN7pLkBPQn0pNDTCCpK+fqoUyEd8YvVG9nJaCBcZ4X//OwkUn15OYedwJVq97+DnrLXM/gJpF6EoIDaj9kMVQK4LEXlOM3gKNAwl6TK4j4BS2GZU21D5gF6MCHocSwNCR6mNfVYk+Y1lXImqyi59m8mppu1rqehX1LHVQSEO0E9FrZanZDX0hDYq2gomdGADY2xtxGAX6D+hVum/pX4Dyo3LxBfpbMds7+l6G6pQqRK6GILgLEHPyqjRmmuS5Fo3mg9KIH77XNf18CE12d3mrZK35K2KTl/nrLZl5Rh1V5HiViS2qShNkdrEZori0c9LoUKPQ0Yj62Oj0fBOA+0Cec9LG88miWR1nRii1p5S/AAacOZUqeWyNvY5BndmtyJSUmTVOrFEBrqZsya2ETFZuwEMMrR+lFtgFcZKvbPcuHDPTvGs66mXKGb8EEAcvd9bACGgs6O5tPOHQLkOTIypVYVLWZUbeZCtZnTXj6Z1Q47aTkBhkS7nzmIwPPdc+EEOtG9BxJhKZmUuXXp1CWL3aEcDZjRs/WDARiKecKImiI09ahB88KShu+/QebUb7ZDoINxPTs6GIg63JWEYlOtVJ6utB2udfwT8cUb13ujs3DiLJY79+d8JYE2A1/VRV+Hp5q8GaKV2lHNGmO7NOKpU0A1J+grj3LSnK7gf0WoFgLfqQ5zCN9a4RQJ2iJrWhv4KRGqgsBiCtlMZpF2slVJKxOqluEjnQunY4ovSsMXNktH4EyoBNKgzS42nkjmFaE6VZ9uTwCjnPraojbAqwwV+78m1KsyzV7MNHdFVaBfmjyTzpPjJpygY7EbT2knpKJilphjp1l1rg3AhPUiBCECKMria/vYT9gQnLNM4ZVWnrFeSfrLr8W5DXA+/2ImTQaR6TsW0PbA5GO0yl8LHe/cVBBtj98y8DcVxspFwtsttUtLbBNtzxL7VD6+zNooUMvsFJhltir+z2cOzg2MsMmvrQuH+xHGOc7An7jEGll2nrkie5Eb/wIDynXalxsAAA=="
 +        case .owner:
 +            return "H4sIAAAAAAACE+1b21LjOBD9Fz/LLt0v+ZVUHrJDuCwMUEl2WYri37dblo0dy8GRAsMwpiqW1ZLaLalPH0syL8X+alcsGCn+LRaFqlTFC1JcbouFpqS4eSwWkDxAwizcPBULxTgprkN6/xMaPTzdb7bQ6OLiwtde73abPehcrkhxt37ebPH+pS2+ub/wz9s/Fwt5oGK39UXrh7rmwdN3e5//66dPdtfrx02tGlUVV6jgZv8m2F2D4BZqvBRr3+IWb6GbyyUlpaErsmSyglu8QsZQ0sqCiBJfrezKylCv7DSGnt7UeutW067Q6iGp1Y9isd/+s3l9fSWhr5d3hRd3urpkaHPzW736h3XKGaUgwwFvtcAAR7XQynCmIWGYjOp66ss0iO5AG/jJ3d+QtI/Z40w99h/DNSeWo+Z1vwC7DNJmGlktBU1wjy64C3X8DLwU/2G2kpB9RuNbU/tyUOmtAR1C1TqgCwR+yXqUzbBlVc/EeA9LkW+ZTjRsONUoTkOdkogwWlkADlwho2SNOpQFESW+WtmVlaFe2Wk8oy4XdVKCYnMq7ATNh50S54Gd0R8Bu6aHObBrLPsKsJMIIVdp2v1jpByIoJq03umHtWOVKfGqy2m1y6C7nGTKDO9ceOsEdDuZD25mzgNuST8A3E0Hc7DdGPY52H5fcAT9XGkiLKKPW0EkRbiiTAqFd9x52XGsHcdUPna609NMeercaJ2pwNLWeZP9g+b2gtl0DavDCBQLDSECHI8LzbwFGHcAVZfQc9JUx1G1qxS4paoE5iRvc2NuOuag5wrrmv72Y/qZ4L+6LOJktvdYPxiKxkgo3wxL0FQoucKSR897twfjG6YNQGAsLBIqrawNEsuNgoRKwSARVDlE2Pv8HGs5laLtKQz9OS7zhZz1FO9lkoNjOFwdaha8F2WSG7zj4ptRl7GZChzPp652T2WmrhRHVcyTla4w6DLB29xMXb8F+E+jrsbIIXU1pr5LXQAAZ5GqHOXtPEKBADC3ZUBsU4lr0HDmrc/mLWFocF24BtdFWe26QrFvxlsue7VDZT5xcTkTV4anGtchLqHpTFz5Y/qZ6D+NuBojh8TVmDoT1/cgru2PyGErrqvBCV8jfsGJ0cPnCjriaSM8ct3M99uGXB3bOwW9iO3lq4G7dtU3ikohKCkPt17VSJRW40whwdU5T9DThU3UQlB8BvsM9FPIRPsa8KoheEk38tJK8AOBOshr2xOwfjEJOuqWeDrrW2A9OsR+wtaQoWNbQ1JP3RryQQqCC1MmSJziDi2FsOP3eQybGqggNAnssuOokk4+upFfL069/5q7uYuED2lgwIhRVR0qDieNgZz46yrrDcCpL/wGEB0YcEobGxItiZarnA1ShZ8ZxWHAmK3LpgChcXvc3uwg3JMuVdZ+NAj4TNa58JMQx+DlSJlKxHwNvEH0jtIFGYr+MGBKYDAdGywl8VujVGCiWuGiwMQiJ2Zc/km4VHoG5qnABGb8EGSi3jFoYtmMze+CzSNbMRZ352X9kSkz/gQBViZc83AM7pekSwGgrWVS2VBP4tILmp76DdqpX5+9v5UzL7DnBXZ/ge1U8gqbRxZroCa+woYScIRpQXLsRzv9PctuQAgakWWQcD1bxbGALhlGYBWSIDXWYpYp7Zp6mtq3ehTi/7RQH/TVrT/u88454J4p4J6VriX94nQdYZRmNy35/K6jRiUfwHHdUcN4qhrJu52yqWpUT03696j8PENsc6cq4madTdTduHM4TVy2azDKcWss0zMcLJnwPwnyHANx5JK1qPDyADTsTLJXyHOMrc2bobEv5POP8zMVNNNdutypVsmz3JiQHIa0/cXfI0QZYdVQ98j/rRywSmSDG390JJi0ZXHmqtkLzfgfgXmhNnc8AAA="
++        case .telegram:
++            return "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"
 +        }
 +    }
 +}
@@ -6077,6 +6271,109 @@ index 00000000..b1597d2f
 +        state.isEnabled = true
 +        state.gifts = gifts
 +        return self.apply(value, state: state)
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
+new file mode 100644
+index 00000000..c39fc0ba
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
+@@ -0,0 +1,97 @@
++import Foundation
++import SwiftSignalKit
++
++/// New versions of the mod, from the releases on GitHub.
++public enum LocalVisualsUpdate {
++    /// The tag of the release has the same number: v1.1.
++    public static let version = "1.1"
++    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
++
++    private static let source = "https://api.github.com/repos/vantus0945-ops/larpgram/releases/latest"
++    private static let shownVersionKey = "LocalVisualsUpdate.version"
++    private static let shownDateKey = "LocalVisualsUpdate.date"
++
++    private struct Release: Decodable {
++        var tag_name: String
++        var body: String?
++    }
++
++    private static var url: URL? {
++        #if targetEnvironment(simulator)
++        if let value = UserDefaults.standard.string(forKey: "LocalVisualsUpdate.url") {
++            return URL(string: value)
++        }
++        #endif
++        return URL(string: self.source)
++    }
++
++    private static func numbers(_ version: String) -> [Int]? {
++        let parts = version.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
++        return parts.isEmpty || parts.contains(nil) ? nil : parts.compactMap { $0 }
++    }
++
++    static func isNewer(_ version: String, than current: String) -> Bool {
++        guard let lhs = self.numbers(version), let rhs = self.numbers(current) else {
++            return false
++        }
++        for i in 0 ..< max(lhs.count, rhs.count) {
++            let l = i < lhs.count ? lhs[i] : 0
++            let r = i < rhs.count ? rhs[i] : 0
++            if l != r {
++                return l > r
++            }
++        }
++        return false
++    }
++
++    private static func load() -> Signal<AppUpdateInfo?, NoError> {
++        return Signal { subscriber in
++            guard let url = self.url else {
++                subscriber.putNext(nil)
++                subscriber.putCompletion()
++                return EmptyDisposable
++            }
++            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30.0)
++            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
++                var result: AppUpdateInfo?
++                if let data, (response as? HTTPURLResponse)?.statusCode == 200, let release = try? JSONDecoder().decode(Release.self, from: data) {
++                    let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
++                    if self.isNewer(version, than: self.version) {
++                        // The part under the line is for the page only.
++                        let body = (release.body ?? "").replacingOccurrences(of: "\r\n", with: "\n")
++                        let text = (body.components(separatedBy: "\n---").first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++                        result = AppUpdateInfo(blocking: false, version: version, text: text.isEmpty ? "Вышла новая версия мода." : String(text.prefix(2000)), entities: [])
++                    }
++                }
++                subscriber.putNext(result)
++                subscriber.putCompletion()
++            }
++            task.resume()
++            return ActionDisposable {
++                task.cancel()
++            }
++        }
++    }
++
++    /// Asks at launch and every six hours. A skipped version comes back in a day.
++    public static func available() -> Signal<AppUpdateInfo, NoError> {
++        let check = self.load()
++        |> mapToSignal { info -> Signal<AppUpdateInfo, NoError> in
++            guard let info else {
++                return .complete()
++            }
++            let defaults = UserDefaults.standard
++            let elapsed = Date().timeIntervalSince1970 - defaults.double(forKey: self.shownDateKey)
++            if defaults.string(forKey: self.shownVersionKey) == info.version && elapsed >= 0.0 && elapsed < 24.0 * 60.0 * 60.0 {
++                return .complete()
++            }
++            return .single(info)
++        }
++        return (check |> then(.complete() |> suspendAwareDelay(6.0 * 60.0 * 60.0, queue: .concurrentDefaultQueue()))) |> restart
++    }
++
++    public static func markShown(_ info: AppUpdateInfo) {
++        UserDefaults.standard.set(info.version, forKey: self.shownVersionKey)
++        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: self.shownDateKey)
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift
@@ -7842,7 +8139,7 @@ index 939eafa5..4dc7e89c 100644
              self.headerNode.displayPremiumIntro = { [weak self] sourceView, peerStatus, emojiStatusFileAndPack, white in
                  guard let strongSelf = self, let peer = strongSelf.data?.peer else {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
-index d0857f9b..795588c4 100644
+index d0857f9b..cff38470 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 @@ -14,6 +14,7 @@ import TelegramNotices
@@ -7853,11 +8150,21 @@ index d0857f9b..795588c4 100644
  import PeerInfoData
  
  extension PeerInfoScreenNode {
-@@ -914,6 +915,19 @@ extension PeerInfoScreenNode {
+@@ -914,6 +915,29 @@ extension PeerInfoScreenNode {
                          }
                      }
                      
 +                    if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && user.botInfo == nil && !user.flags.contains(.isSupport) && strongSelf.peerId != strongSelf.context.account.peerId && LocalVisualsHub.shared.isOwner(strongSelf.context.account.peerId) {
++                        items.append(.action(ContextMenuActionItem(text: "Выдать галочку", icon: { theme in
++                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor)
++                        }, action: { _, f in
++                            f(.dismissWithoutContent)
++
++                            guard let self else {
++                                return
++                            }
++                            presentLocalVisualsMark(context: self.context, peer: .user(user))
++                        })))
 +                        items.append(.action(ContextMenuActionItem(text: "Забанить в моде", textColor: .destructive, icon: { theme in
 +                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.contextMenu.destructiveColor)
 +                        }, action: { _, f in
@@ -7887,25 +8194,27 @@ index 08011565..dacdf0a4 100644
                              pinnedReferences.append(reference)
                          }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-index 91b084cd..2232a632 100644
+index 91b084cd..4fcfbb0c 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-@@ -35,6 +35,7 @@ public enum ProfileAction: Equatable {
+@@ -35,6 +35,8 @@ public enum ProfileAction: Equatable {
      /// Disable Sharing is `true`.
      case setSharingDisabled(Bool)
      case report
++    case giveModMark
 +    case banInMod
      /// The round avatar's long press (slice 2c): report the profile photo or video, from the menu.
      case reportProfilePhoto
      /// A contact's edit mode (slice 3a): enter it (the bar's Edit), leave without saving (X), save (the checkmark), the
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
-index a4540347..4bcc6128 100644
+index a4540347..befdb81d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
-@@ -33,6 +33,7 @@ public enum ProfileMenuItemKind: Equatable {
+@@ -33,6 +33,8 @@ public enum ProfileMenuItemKind: Equatable {
      case disableSharing
      case enableSharing
      case report
++    case giveModMark
 +    case banInMod
      /// The round avatar's long press (slice 2c): today's "Report Profile Photo" / "Report Profile Video".
      case reportProfilePhoto
@@ -7926,20 +8235,22 @@ index 081ffcc1..4ed468f6 100644
                  return
              }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
-index 58fa87d3..915a4a5a 100644
+index 58fa87d3..16d049c5 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
-@@ -217,6 +217,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
+@@ -217,6 +217,10 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
          return ProfileMenuItemAppearance(text: strings.Conversation_DeleteMessagesFor(peerName).string, icon: noIcon)
      case .deleteForMe:
          return ProfileMenuItemAppearance(text: strings.Conversation_DeleteMessagesForMe, icon: noIcon)
++    case .giveModMark:
++        return ProfileMenuItemAppearance(text: "Выдать галочку", icon: contextIcon("Check"))
 +    case .banInMod:
 +        return ProfileMenuItemAppearance(text: "Забанить в моде", icon: contextIcon("Restrict", destructive: item.isDestructive))
      case .block:
          return ProfileMenuItemAppearance(text: strings.Conversation_BlockUser, icon: contextIcon("Restrict", destructive: item.isDestructive))
      // The rows' menus (phone, username, birthday, bio, note) close before they act, as today's (`c?.dismiss { … }` in
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
-index caa75eb6..69cb622b 100644
+index caa75eb6..a830971f 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
 @@ -12,6 +12,7 @@ import TelegramIntents
@@ -7950,10 +8261,14 @@ index caa75eb6..69cb622b 100644
  
  /// Blocking, reporting, a secret chat, its key, adding a contact and a reaction's removal or report (report I §3,
  /// items 2, 9, 11; §5). Ported from today's `updateBlocked`, `openReport`, `openStartSecretChat`, `openEncryptionKey`,
-@@ -31,6 +32,10 @@ final class ProfileSafetyHandler: ProfileActionHandler {
+@@ -31,6 +32,14 @@ final class ProfileSafetyHandler: ProfileActionHandler {
              self.updateBlocked(true)
          case .unblock:
              self.updateBlocked(false)
++        case .giveModMark:
++            if let peer = self.environment.userPeer {
++                presentLocalVisualsMark(context: self.environment.context, peer: peer)
++            }
 +        case .banInMod:
 +            if let peer = self.environment.userPeer {
 +                presentLocalVisualsBan(context: self.environment.context, peer: peer)
@@ -8025,7 +8340,7 @@ index a1e90cd2..46b48fce 100644
          selection.updated = { [weak self] transition in
              self?.pageView?.relayout(transition: transition)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
-index 2ed1688f..f748403d 100644
+index 2ed1688f..23e4e7ca 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 @@ -32,6 +32,7 @@ import PeerInfoAvatarListNode
@@ -8049,13 +8364,14 @@ index 2ed1688f..f748403d 100644
              self.headerView.onBadgeTap = { [weak self] badgeView in
                  self?.badgeTapped(badgeView)
              }
-@@ -3875,7 +3882,11 @@ final class ProfileScreenComponent: Component {
+@@ -3875,7 +3882,12 @@ final class ProfileScreenComponent: Component {
                      }
                      action = nil
                  } else {
 -                    self.presentButtonMenu(profileUserMoreMenu(snapshot.moreMenu), kind: kind, view: view, gesture: gesture, controller: controller)
 +                    var entries = profileUserMoreMenu(snapshot.moreMenu)
 +                    if case let .user(user)? = self.component?.data?.peer, user.botInfo == nil, !snapshot.moreMenu.isSecretChat, user.id != controller.context.account.peerId, LocalVisualsHub.shared.isOwner(controller.context.account.peerId) {
++                        entries.append(.item(ProfileMenuItem(kind: .giveModMark, action: .giveModMark)))
 +                        entries.append(.item(ProfileMenuItem(kind: .banInMod, isDestructive: true, action: .banInMod)))
 +                    }
 +                    self.presentButtonMenu(entries, kind: kind, view: view, gesture: gesture, controller: controller)
@@ -8360,19 +8676,20 @@ index 6444271d..e0ec6ae5 100644
          let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
          self.buildConfig = buildConfig
 diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
-index 36e9aaa0..050f4a8d 100644
+index 36e9aaa0..ed0a7b4d 100644
 --- a/submodules/TelegramUI/Sources/ApplicationContext.swift
 +++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
-@@ -155,6 +155,8 @@ final class AuthorizedApplicationContext {
+@@ -155,6 +155,9 @@ final class AuthorizedApplicationContext {
      private var showCallsTabDisposable: Disposable?
      private var showNewsTab: Bool
      private var showNewsTabDisposable: Disposable?
 +    private var localTabsDisposable: Disposable?
 +    private var localBanDisposable: Disposable?
++    private var localUpdateDisposable: Disposable?
      private var enablePostboxTransactionsDiposable: Disposable?
      
      init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
-@@ -847,6 +849,35 @@ final class AuthorizedApplicationContext {
+@@ -847,6 +850,55 @@ final class AuthorizedApplicationContext {
              self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: value)
          })
          
@@ -8385,6 +8702,26 @@ index 36e9aaa0..050f4a8d 100644
 +                return
 +            }
 +            self.rootController.pushViewController(controller)
++        })
++
++        // Once at launch; the menu of the mod has it too.
++        Queue.mainQueue().after(2.0) { [weak self] in
++            guard let self else {
++                return
++            }
++            presentLocalVisualsWelcome(context: self.context)
++        }
++
++        self.localUpdateDisposable = (LocalVisualsUpdate.available()
++        |> deliverOnMainQueue).start(next: { [weak self] info in
++            guard let self else {
++                return
++            }
++            LocalVisualsUpdate.markShown(info)
++            let controller = updateInfoController(context: self.context, appUpdateInfo: info, openModPage: { [weak self] in
++                self?.context.sharedContext.applicationBindings.openUrl(LocalVisualsUpdate.page)
++            })
++            self.mainWindow.present(controller, on: .update)
 +        })
 +
 +        // The root controller was built with the first value.
@@ -8408,12 +8745,13 @@ index 36e9aaa0..050f4a8d 100644
          self.rootController.setForceInCallStatusBar((self.context.sharedContext as! SharedAccountContextImpl).currentCallStatusBarNode)
          if let groupCallController = self.context.sharedContext.currentGroupCallController as? VoiceChatController {
              if let overlayController = groupCallController.currentOverlayController {
-@@ -859,6 +890,8 @@ final class AuthorizedApplicationContext {
+@@ -859,6 +911,9 @@ final class AuthorizedApplicationContext {
      deinit {
          self.context.account.postbox.clearCaches()
          self.showNewsTabDisposable?.dispose()
 +        self.localTabsDisposable?.dispose()
 +        self.localBanDisposable?.dispose()
++        self.localUpdateDisposable?.dispose()
          self.context.account.shouldKeepOnlinePresence.set(.single(false))
          self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
          self.loggedOutDisposable.dispose()
@@ -8483,6 +8821,72 @@ index 66e74ffe..e9359b57 100644
              controllers.append(newsController)
          }
          controllers.append(self.chatListController!)
+diff --git a/submodules/TelegramUpdateUI/Sources/UpdateInfoController.swift b/submodules/TelegramUpdateUI/Sources/UpdateInfoController.swift
+index 67604d77..8adc0352 100644
+--- a/submodules/TelegramUpdateUI/Sources/UpdateInfoController.swift
++++ b/submodules/TelegramUpdateUI/Sources/UpdateInfoController.swift
+@@ -81,11 +81,11 @@ private enum UpdateInfoControllerEntry: ItemListNodeEntry {
+     }
+ }
+ 
+-private func updateInfoControllerEntries(theme: PresentationTheme, strings: PresentationStrings, appIcon: PresentationAppIcon?, appUpdateInfo: AppUpdateInfo) -> [UpdateInfoControllerEntry] {
++private func updateInfoControllerEntries(theme: PresentationTheme, strings: PresentationStrings, appIcon: PresentationAppIcon?, appUpdateInfo: AppUpdateInfo, isMod: Bool) -> [UpdateInfoControllerEntry] {
+     var entries: [UpdateInfoControllerEntry] = []
+     
+-    entries.append(.info(theme, appIcon, strings.Update_AppVersion(appUpdateInfo.version).string, appUpdateInfo.text, appUpdateInfo.entities))
+-    entries.append(.update(theme, strings.Update_UpdateApp))
++    entries.append(.info(theme, appIcon, isMod ? "Larpgram \(appUpdateInfo.version)" : strings.Update_AppVersion(appUpdateInfo.version).string, appUpdateInfo.text, appUpdateInfo.entities))
++    entries.append(.update(theme, isMod ? "Обновить Larpgram" : strings.Update_UpdateApp))
+     
+     return entries
+ }
+@@ -105,7 +105,8 @@ private class UpdateInfoController: ItemListController {
+     }
+ }
+ 
+-public func updateInfoController(context: AccountContext, appUpdateInfo: AppUpdateInfo) -> ViewController {
++/// `openModPage` is set for an update of the mod.
++public func updateInfoController(context: AccountContext, appUpdateInfo: AppUpdateInfo, openModPage: (() -> Void)? = nil) -> ViewController {
+     var dismissImpl: (() -> Void)?
+     var linkActionImpl: ((TextLinkItemActionType, TextLinkItem) -> Void)?
+     
+@@ -115,7 +116,11 @@ public func updateInfoController(context: AccountContext, appUpdateInfo: AppUpda
+     actionsDisposable.add(navigateDisposable)
+     
+     let arguments = UpdateInfoControllerArguments(openAppStorePage: {
+-        context.sharedContext.applicationBindings.openAppStorePage()
++        if let openModPage {
++            openModPage()
++        } else {
++            context.sharedContext.applicationBindings.openAppStorePage()
++        }
+     }, linkAction: { action, itemLink in
+         linkActionImpl?(action, itemLink)
+     })
+@@ -125,17 +130,19 @@ public func updateInfoController(context: AccountContext, appUpdateInfo: AppUpda
+     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         let appIcon: PresentationAppIcon?
+         let appIcons = context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+-        if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
++        if openModPage != nil {
++            appIcon = PresentationAppIcon(name: "Larpgram", imageName: "Telegram60x60")
++        } else if let alternateIconName = context.sharedContext.applicationBindings.getAlternateIconName() {
+             appIcon = appIcons.filter { $0.name == alternateIconName }.first
+         } else {
+             appIcon = appIcons.filter { $0.isDefault }.first
+         }
+         
+-        let leftNavigationButton = appUpdateInfo.blocking ? nil : ItemListNavigationButton(content: .text(presentationData.strings.Update_Skip), style: .regular, enabled: true, action: {
++        let leftNavigationButton = appUpdateInfo.blocking ? nil : ItemListNavigationButton(content: .text(openModPage != nil ? "Позже" : presentationData.strings.Update_Skip), style: .regular, enabled: true, action: {
+             dismissImpl?()
+         })
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.Update_Title), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: updateInfoControllerEntries(theme: presentationData.theme, strings: presentationData.strings, appIcon: appIcon, appUpdateInfo: appUpdateInfo), style: .blocks, animateChanges: false)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(openModPage != nil ? "Обновление" : presentationData.strings.Update_Title), leftNavigationButton: leftNavigationButton, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: updateInfoControllerEntries(theme: presentationData.theme, strings: presentationData.strings, appIcon: appIcon, appUpdateInfo: appUpdateInfo, isMod: openModPage != nil), style: .blocks, animateChanges: false)
+         
+         return (controllerState, (listState, arguments))
+     }
 diff --git a/submodules/WalletContext/Sources/WalletCardStickers.swift b/submodules/WalletContext/Sources/WalletCardStickers.swift
 index cdaef45f..2583008a 100644
 --- a/submodules/WalletContext/Sources/WalletCardStickers.swift

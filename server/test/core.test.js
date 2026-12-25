@@ -5,6 +5,7 @@ import { handle, schema } from '../src/core.js'
 
 const env = { OWNER_NAME: 'user1' }
 const now = 1_800_000_000
+const team = Object.fromEntries(['monk', 'levlam', 'preston', 'drklo', 'laktyushin'].map((name) => [name, 'telegram']))
 
 function hub() {
   const db = new DatabaseSync(':memory:')
@@ -58,7 +59,7 @@ test('badges come from the server', async () => {
   await call('/profile', { consent: true, badge: false }, a)
   assert.deepEqual(await of(['user2']), { user2: null })
   await login('user4', false)
-  assert.deepEqual((await call('/badges', null, b)).badges, { user1: 'owner', user3: 'supporter' })
+  assert.deepEqual((await call('/badges', null, b)).badges, { ...team, user1: 'owner', user3: 'supporter' })
 })
 
 test('a known version is not sent again', async () => {
@@ -153,4 +154,45 @@ test('a ban for a time ends by itself', async () => {
   assert.equal((await call('/status', null, a, now + 99)).status, 403)
   assert.equal((await call('/status', null, a, now + 100)).status, 200)
   assert.deepEqual((await call('/bans', null, owner, now + 100)).bans, [])
+})
+
+test('the owner gives marks, and nobody else does', async () => {
+  const { call, login } = hub()
+  const owner = await login('user1'), a = await login('user2'), b = await login('user3', false)
+  const badges = async () => (await call('/badges', null, a)).badges
+  assert.equal((await call('/mark', { names: ['user2'], mark: 'owner' }, a)).status, 403)
+  assert.equal((await call('/marks', null, a)).status, 403)
+  assert.equal((await call('/mark', { names: ['user2'], mark: 'king' }, owner)).status, 400)
+  assert.equal((await call('/mark', { names: ['user1'], mark: 'supporter' }, owner)).status, 400)
+  assert.deepEqual(await badges(), { ...team, user1: 'owner', user2: 'member' })
+
+  await call('/mark', { names: ['user2', 'second'], mark: 'supporter' }, owner)
+  assert.equal((await badges()).user2, 'supporter')
+  await call('/mark', { names: ['user2', 'second'], mark: 'owner' }, owner)
+  assert.equal((await badges()).user2, 'owner')
+  assert.equal((await call('/status', null, a)).owner, false)
+  assert.equal((await call('/ban', { names: ['user3'], reason: 'x' }, a)).status, 403)
+  assert.deepEqual((await call('/marks', null, owner)).marks[0], { person: 'user2', mark: 'owner' })
+
+  // Without the visuals turned on there is nothing to show, except for the team of Telegram.
+  await call('/mark', { names: ['user3'], mark: 'supporter' }, owner)
+  assert.equal((await badges()).user3, undefined)
+  await call('/profile', { consent: true, profile: {} }, b)
+  assert.equal((await badges()).user3, 'supporter')
+  await call('/mark', { names: ['someone'], mark: 'telegram' }, owner)
+  assert.equal((await badges()).someone, 'telegram')
+
+  const c = await login('someone')
+  assert.equal((await badges()).someone, 'telegram')
+  await call('/profile', { consent: true, badge: false, profile: {} }, c)
+  assert.equal((await badges()).someone, undefined)
+
+  // Any of the names takes it off.
+  await call('/mark', { names: ['second'], mark: '' }, owner)
+  await call('/mark', { names: ['monk'], mark: '' }, owner)
+  assert.equal((await badges()).user2, 'member')
+  assert.equal((await badges()).monk, undefined)
+  assert.ok(!(await call('/marks', null, owner)).marks.some((x) => x.person === 'monk' || x.person === 'user2'))
+  await call('/mark', { names: ['monk'], mark: 'telegram' }, owner)
+  assert.equal((await badges()).monk, 'telegram')
 })
