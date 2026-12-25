@@ -3543,6 +3543,95 @@ index 00000000..d90cee35
 +        |> switchToLatest
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift
+new file mode 100644
+index 00000000..3cf7fbdf
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLinks.swift
+@@ -0,0 +1,83 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++extension LocalVisuals {
++    public struct AddedGifts {
++        public let added: Int
++        public let repeated: Int
++        public let missing: [String]
++    }
++
++    public static let maxLinks = 300
++
++    /// A paste into a field can lose the line breaks, so the links are found even when they are glued together.
++    public static func giftSlugs(in text: String) -> [String] {
++        guard let expression = try? NSRegularExpression(pattern: "[A-Za-z][A-Za-z0-9]*-[0-9]{1,9}") else {
++            return []
++        }
++        let source = text as NSString
++        var known = Set<String>()
++        var result: [String] = []
++        for match in expression.matches(in: text, range: NSRange(location: 0, length: source.length)) {
++            let slug = source.substring(with: match.range)
++            if known.insert(slug.lowercased()).inserted {
++                result.append(slug)
++            }
++        }
++        return Array(result.prefix(LocalVisuals.maxLinks))
++    }
++
++    /// The first link becomes the first gift. The ones that are already in the profile are skipped.
++    public func addGifts(account: Account, slugs: [String]) -> Signal<AddedGifts, NoError> {
++        let peerId = account.peerId
++        let present = Set(self.state(peerId: peerId).gifts.compactMap { item -> String? in
++            guard case let .unique(gift) = item.gift.gift else {
++                return nil
++            }
++            return gift.slug.lowercased()
++        })
++        let wanted = slugs.filter { !present.contains($0.lowercased()) }
++
++        func load(_ slug: String) -> Signal<(String, StarGift.UniqueGift?), NoError> {
++            return self.loadCollectible(account: account, slug: slug)
++            |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++            |> map { (slug, $0) }
++        }
++        // A few at a time: one by one is long, all at once is a flood for the server.
++        var queue: Signal<[(String, StarGift.UniqueGift?)], NoError> = .single([])
++        for start in stride(from: 0, to: wanted.count, by: 5) {
++            let part = combineLatest(wanted[start ..< min(start + 5, wanted.count)].map(load))
++            queue = queue |> mapToSignal { loaded in
++                return part |> take(1) |> map { loaded + $0 }
++            }
++        }
++        return queue
++        |> deliverOnMainQueue
++        |> map { loaded -> AddedGifts in
++            let gifts = loaded.compactMap { $0.1 }
++            if !gifts.isEmpty {
++                self.update(peerId: peerId) { state in
++                    let date = LocalVisuals.timestamp()
++                    let items = gifts.map { gift in
++                        return Gift(gift: LocalVisuals.savedGift(.unique(gift.withLocalOwner(peerId)), reference: LocalVisuals.nextReference(&state, peerId: peerId), text: nil, entities: nil, nameHidden: false, date: date), fromPeerId: nil)
++                    }
++                    state.gifts.insert(contentsOf: items, at: 0)
++                }
++            }
++            return AddedGifts(added: gifts.count, repeated: slugs.count - wanted.count, missing: loaded.filter { $0.1 == nil }.map { $0.0 })
++        }
++    }
++
++    public static func addedText(_ result: AddedGifts) -> String {
++        var text = "Добавлено подарков: \(result.added)."
++        if result.repeated > 0 {
++            text += " Уже были: \(result.repeated)."
++        }
++        if !result.missing.isEmpty {
++            text += " Не нашлись: \(result.missing.prefix(5).joined(separator: ", "))"
++            text += result.missing.count > 5 ? " и ещё \(result.missing.count - 5)." : "."
++        }
++        return text
++    }
++}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMac.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMac.swift
 new file mode 100644
 index 00000000..0b1e2ea7
@@ -5050,7 +5139,7 @@ index 00000000..a2eb2957
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
 new file mode 100644
-index 00000000..152cd4f5
+index 00000000..4d5ede60
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
 @@ -0,0 +1,99 @@
@@ -5074,7 +5163,7 @@ index 00000000..152cd4f5
 +        return "\(title.filter { $0.isLetter || $0.isNumber })-\(number)"
 +    }
 +
-+    private func loadCollectible(account: Account, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
++    func loadCollectible(account: Account, slug: String) -> Signal<StarGift.UniqueGift?, NoError> {
 +        return _internal_loadUniqueStarGift(accountPeerId: account.peerId, postbox: account.postbox, network: account.network, slug: slug)
 +        |> take(1)
 +        |> map(Optional.init)
@@ -5638,7 +5727,7 @@ index 00000000..16e4e120
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..e7e89c9f
+index 00000000..06e8087a
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -5648,7 +5737,7 @@ index 00000000..e7e89c9f
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.6"
++    public static let version = "1.6.1"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.

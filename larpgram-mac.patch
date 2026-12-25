@@ -2690,10 +2690,10 @@ index ef84fa6c..7b67d1a1 100644
      private init(_ peerId: PeerId, left: Bool, selected: Bool, selectedFromName: Bool, avatars: (any LoomPeerLookup)?, context: any AccountContextProtocol, account: Account? = nil, initialPeer: Peer? = nil, isBig: Bool = false, color: NSColor? = nil, playTwice: Bool = false, autoupdate: Bool = true) {
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift
 new file mode 100644
-index 00000000..d260714a
+index 00000000..d5b801be
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,248 @@
 +import Cocoa
 +import Postbox
 +import SwiftSignalKit
@@ -2732,6 +2732,39 @@ index 00000000..d260714a
 +    }
 +}
 +
++/// The menu of the app sends the editing shortcuts to the main window, so the fields of the mod take them on their own.
++private func larpgramEdit(_ event: NSEvent, _ editor: NSText?) -> Bool {
++    guard let editor, event.type == .keyDown, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else {
++        return false
++    }
++    // Key codes, not letters: the shortcuts work with the Russian layout too.
++    switch event.keyCode {
++    case 0:
++        editor.selectAll(nil)
++    case 7:
++        editor.cut(nil)
++    case 8:
++        editor.copy(nil)
++    case 9:
++        editor.paste(nil)
++    default:
++        return false
++    }
++    return true
++}
++
++private final class LarpgramField: NSTextField {
++    override func performKeyEquivalent(with event: NSEvent) -> Bool {
++        return larpgramEdit(event, self.currentEditor()) || super.performKeyEquivalent(with: event)
++    }
++}
++
++private final class LarpgramTextView: NSTextView {
++    override func performKeyEquivalent(with event: NSEvent) -> Bool {
++        return larpgramEdit(event, self.window?.firstResponder === self ? self : nil) || super.performKeyEquivalent(with: event)
++    }
++}
++
 +/// The system's own windows for the questions of the mod's menu.
 +enum LarpgramDialogs {
 +    static let defaultPrice: Int64 = 1_000 * 1_000_000_000
@@ -2756,7 +2789,7 @@ index 00000000..d260714a
 +        let alert = NSAlert()
 +        alert.messageText = title
 +        alert.informativeText = subtitle
-+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
++        let field = LarpgramField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
 +        field.stringValue = value ?? ""
 +        field.placeholderString = placeholder
 +        field.usesSingleLineMode = true
@@ -2771,6 +2804,40 @@ index 00000000..d260714a
 +            }
 +            let text = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit))
 +            // The next question can only open after this one is gone.
++            DispatchQueue.main.async {
++                apply(text)
++            }
++        }
++    }
++
++    /// A tall field for a pasted list.
++    static func askList(_ window: Window, _ title: String, subtitle: String, limit: Int, apply: @escaping (String) -> Void) {
++        let alert = NSAlert()
++        alert.messageText = title
++        alert.informativeText = subtitle
++        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 150))
++        scroll.hasVerticalScroller = true
++        scroll.borderType = .bezelBorder
++        let view = LarpgramTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
++        view.isRichText = false
++        view.isAutomaticLinkDetectionEnabled = false
++        view.isAutomaticQuoteSubstitutionEnabled = false
++        view.isAutomaticDashSubstitutionEnabled = false
++        view.isAutomaticTextReplacementEnabled = false
++        view.font = NSFont.systemFont(ofSize: 13)
++        view.autoresizingMask = [.width]
++        view.isVerticallyResizable = true
++        view.textContainer?.widthTracksTextView = true
++        scroll.documentView = view
++        alert.accessoryView = scroll
++        alert.addButton(withTitle: "Готово")
++        alert.addButton(withTitle: "Отмена")
++        alert.window.initialFirstResponder = view
++        alert.beginSheetModal(for: window) { response in
++            guard response == .alertFirstButtonReturn else {
++                return
++            }
++            let text = String(view.string.prefix(limit))
 +            DispatchQueue.main.async {
 +                apply(text)
 +            }
@@ -2877,10 +2944,10 @@ index 00000000..d260714a
 +}
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
 new file mode 100644
-index 00000000..71b50020
+index 00000000..843f32d2
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
-@@ -0,0 +1,978 @@
+@@ -0,0 +1,958 @@
 +import AppKit
 +import InAppSettings
 +import InputDataUI
@@ -3257,7 +3324,7 @@ index 00000000..71b50020
 +        case "clearHistory":
 +            LocalVisuals.shared.clearOperations(peerId: peerId)
 +        case "addLinks":
-+            LarpgramDialogs.ask(window, "Ссылки на NFT", subtitle: "До 100 штук через пробел", placeholder: "t.me/nft/PlushPepe-1", limit: 8000, apply: self.addGifts)
++            LarpgramDialogs.askList(window, "Ссылки на NFT", subtitle: "Вставь сразу весь список, до \(LocalVisuals.maxLinks) штук", limit: 20000, apply: self.addGifts)
 +        case "giftCatalog":
 +            if state.isEnabled && state.stars != nil {
 +                AppActions.perform(.settingsShowGiftMarket, context, nil)
@@ -3625,37 +3692,17 @@ index 00000000..71b50020
 +    }
 +
 +    private func addGifts(_ text: String) {
-+        var slugs: [String] = []
-+        for part in text.components(separatedBy: CharacterSet(charactersIn: " ,;\n\t")) where !part.isEmpty {
-+            let path = part.components(separatedBy: CharacterSet(charactersIn: "?#"))[0]
-+            if let slug = path.components(separatedBy: "/").last(where: { !$0.isEmpty }), slug.contains("-"), !slugs.contains(slug) {
-+                slugs.append(slug)
-+            }
-+        }
-+        slugs = Array(slugs.prefix(100))
++        let slugs = LocalVisuals.giftSlugs(in: text)
 +        guard !slugs.isEmpty else {
 +            self.info("Не вижу ссылок. Нужен вид t.me/nft/PlushPepe-1.")
 +            return
 +        }
-+        let count = slugs.count
-+        let peerId = self.peerId
-+        var loaded = 0
-+        var queue: Signal<StarGift.UniqueGift?, NoError> = .complete()
-+        for slug in slugs {
-+            queue = queue |> then(self.context.engine.payments.getUniqueStarGift(slug: slug)
-+            |> map(Optional.init)
-+            |> `catch` { _ -> Signal<StarGift.UniqueGift?, NoError> in
-+                return .single(nil)
-+            }
-+            |> take(1))
++        if slugs.count > 5 {
++            self.info("Нашёл ссылок: \(slugs.count). Добавляю…")
 +        }
-+        self.disposables.add((queue |> deliverOnMainQueue).start(next: { gift in
-+            if let gift {
-+                loaded += 1
-+                let _ = LocalVisuals.shared.addGift(peerId: peerId, gift: .unique(gift), fromPeerId: nil)
-+            }
-+        }, completed: { [weak self] in
-+            self?.info("Добавлено подарков: \(loaded) из \(count).")
++        self.disposables.add((LocalVisuals.shared.addGifts(account: self.context.account, slugs: slugs)
++        |> deliverOnMainQueue).start(next: { [weak self] result in
++            self?.info(LocalVisuals.addedText(result))
 +        }))
 +    }
 +
