@@ -394,10 +394,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..44e883fc
+index 00000000..4011710d
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1358 @@
+@@ -0,0 +1,1375 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -481,6 +481,7 @@ index 00000000..44e883fc
 +    case clearHistory
 +    case addLinks
 +    case giftCatalog
++    case gifts
 +    case gift(StarGiftReference)
 +}
 +
@@ -681,15 +682,14 @@ index 00000000..44e883fc
 +        let title = giftTitle(item.gift.gift.gift)
 +        add(3, .value(.scheduled(item.id), item.toPeerId == nil ? "Придёт: \(title)" : "Уйдёт: \(title)", dateFormatter.string(from: Date(timeIntervalSince1970: Double(item.date)))))
 +    }
-+    for item in state.gifts {
-+        if let reference = item.gift.reference {
-+            add(3, .value(.gift(reference), giftTitle(item.gift.gift), item.gift.pinnedToTop ? "закреплён" : dateFormatter.string(from: Date(timeIntervalSince1970: Double(item.gift.date)))))
-+        }
++    if !state.gifts.isEmpty {
++        // A page of its own: hundreds of rows here made every tap in the menu slow.
++        add(3, .value(.gifts, "Мои подарки", "\(state.gifts.count)"))
 +    }
 +    if LocalVisuals.changesRealGifts(state) {
 +        add(3, .button(.resetRealGifts, "Вернуть подарки как в Telegram", true))
 +    }
-+    add(3, .footer("Нажми на подарок, чтобы поменять отправителя, подпись, дату или порядок, получить или подарить его позже. Отправка, улучшение и крафт — как обычно, в самом подарке."))
++    add(3, .footer("В «Моих подарках» можно поменять отправителя, подпись, дату и порядок, получить или подарить подарок позже. Отправка, улучшение и крафт — как обычно, в самом подарке."))
 +
 +    add(4, .header("ПРИЗРАК"))
 +    add(4, .toggle(.ghost, "Режим призрака", state.isGhost == true))
@@ -799,6 +799,17 @@ index 00000000..44e883fc
 +    }
 +}
 +
++private func giftsEntries(state: LocalVisuals.State) -> [LocalVisualsEntry] {
++    var entries: [LocalVisualsEntry] = []
++    for item in state.gifts {
++        if let reference = item.gift.reference {
++            entries.append(LocalVisualsEntry(section: 0, index: Int32(entries.count), content: .value(.gift(reference), giftTitle(item.gift.gift), item.gift.pinnedToTop ? "закреплён" : dateFormatter.string(from: Date(timeIntervalSince1970: Double(item.gift.date))))))
++        }
++    }
++    entries.append(LocalVisualsEntry(section: 0, index: Int32(entries.count), content: .footer("Нажми на подарок, чтобы его поменять.")))
++    return entries
++}
++
 +private func operationsEntries(state: LocalVisuals.State) -> [LocalVisualsEntry] {
 +    var entries: [LocalVisualsEntry] = []
 +    for item in state.operations.sorted(by: { $0.date > $1.date }) {
@@ -847,6 +858,7 @@ index 00000000..44e883fc
 +
 +private enum LocalVisualsPage {
 +    case main
++    case gifts
 +    case operations
 +    case bans
 +    case marks
@@ -1520,6 +1532,8 @@ index 00000000..44e883fc
 +            })
 +        case let .addOperation(ton):
 +            addOperation(ton: ton)
++        case .gifts:
++            pushImpl?(localVisualsController(context: context, page: .gifts))
 +        case .operations:
 +            pushImpl?(localVisualsController(context: context, page: .operations))
 +        case let .operation(id):
@@ -1723,6 +1737,9 @@ index 00000000..44e883fc
 +        case .marks:
 +            title = "Галочки"
 +            entries = marksEntries(marks)
++        case .gifts:
++            title = "Мои подарки"
++            entries = giftsEntries(state: state)
 +        case .operations:
 +            title = "Мои операции"
 +            entries = operationsEntries(state: state)
@@ -2002,10 +2019,10 @@ index c3f81b5f..30c16c90 100644
          }))
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..58864693
+index 00000000..9000058c
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
-@@ -0,0 +1,1672 @@
+@@ -0,0 +1,1707 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -2200,6 +2217,10 @@ index 00000000..58864693
 +    private let sentGifts = Atomic<[Int64: [Int64: [Gift]]]>(value: [:])
 +    private let sentGrams = Atomic<[Int64: [SentGrams]]>(value: [:])
 +    private let sentGiftsRevision = ValuePromise<Int>(0, ignoreRepeated: false)
++    /// Grows with every change of what decorated values are made of, so that they can be kept until then.
++    private let revisionValue = Atomic<Int>(value: 0)
++    private let saveQueue = Queue(name: "LocalVisuals-save", qos: .utility)
++    private let unsaved = Atomic<[Int64: State]>(value: [:])
 +
 +    private init() {
 +        // Peer flags are read before any context asks for the state of its account.
@@ -2212,6 +2233,34 @@ index 00000000..58864693
 +    }
 +
 +    private static let keyPrefix = "LocalVisuals.v1."
++
++    var revision: Int {
++        return self.revisionValue.with { $0 }
++    }
++
++    func bumpRevision() {
++        let _ = self.revisionValue.modify { $0 &+ 1 }
++    }
++
++    /// Encoding hundreds of gifts takes a while: away from the main thread, and once for several changes in a row.
++    private func save(_ id: Int64, state: State) {
++        let _ = self.unsaved.modify { current in
++            var current = current
++            current[id] = state
++            return current
++        }
++        self.saveQueue.async {
++            var state: State?
++            let _ = self.unsaved.modify { current in
++                var current = current
++                state = current.removeValue(forKey: id)
++                return current
++            }
++            if let state, let data = try? AdaptedPostboxEncoder().encode(state) {
++                UserDefaults.standard.set(data, forKey: LocalVisuals.keyPrefix + "\(id)")
++            }
++        }
++    }
 +
 +    private func loadedState(_ id: Int64) -> State {
 +        if let state = self.states[id] {
@@ -2367,10 +2416,9 @@ index 00000000..58864693
 +            }
 +        }
 +        self.states[id] = state
-+        if let data = try? AdaptedPostboxEncoder().encode(state) {
-+            UserDefaults.standard.set(data, forKey: LocalVisuals.keyPrefix + "\(id)")
-+        }
++        self.save(id, state: state)
 +        self.updateFlags(id, state: state)
++        self.bumpRevision()
 +        let promise = self.promises[id]
 +        let sentChanged = previousSent != self.sentGifts.with { $0[id] } || previousGrams != self.sentGrams.with { $0[id] }
 +        self.lock.unlock()
@@ -2437,6 +2485,7 @@ index 00000000..58864693
 +                        self.lock.unlock()
 +                    }
 +                }
++                self.bumpRevision()
 +            }
 +        }
 +    }
@@ -2462,16 +2511,19 @@ index 00000000..58864693
 +
 +extension LocalVisuals {
 +    func resolvedGifts(_ state: State) -> [ProfileGiftsContext.State.StarGift] {
++        var collectionIds: [StarGiftReference: [Int32]] = [:]
++        for collection in state.collections ?? [] {
++            for reference in Set(collection.gifts.compactMap(\.reference)) {
++                collectionIds[reference, default: []].append(collection.id)
++            }
++        }
 +        return state.gifts.map { item in
 +            var gift = item.gift.withLocalSender(self.cachedPeer(item.fromPeerId))
 +            if case .unique = gift.gift {
 +                gift = gift.withLocalDate(gift.date, canExportDate: gift.date)
 +            }
-+            let collectionIds = (state.collections ?? []).filter { collection in
-+                return collection.gifts.contains(where: { $0.reference == gift.reference })
-+            }.map(\.id)
-+            if !collectionIds.isEmpty {
-+                gift = gift.withCollectionIds(collectionIds)
++            if let ids = gift.reference.flatMap({ collectionIds[$0] }) {
++                gift = gift.withCollectionIds(ids)
 +            }
 +            // Bought for oneself: the owner knows the sender.
 +            if gift.nameHidden, let fromPeerId = item.fromPeerId, case let .peer(ownerId, _) = gift.reference, ownerId.toInt64() == fromPeerId {
@@ -3967,10 +4019,10 @@ index 00000000..5982336d
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..4181f8b5
+index 00000000..b88986ed
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,833 @@
+@@ -0,0 +1,840 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -4067,6 +4119,7 @@ index 00000000..4181f8b5
 +    private let profiles = Atomic<[Int64: Profile]>(value: [:])
 +    private let profilesRevision = ValuePromise<Int>(0, ignoreRepeated: false)
 +    private let session: URLSession
++    private let publicationQueue = Queue(name: "LocalVisuals-publication", qos: .utility)
 +
 +    private init() {
 +        let configuration = URLSessionConfiguration.ephemeral
@@ -4118,6 +4171,11 @@ index 00000000..4181f8b5
 +
 +    var profileUpdates: Signal<Int, NoError> {
 +        return self.profilesRevision.get()
++    }
++
++    private func profilesChanged() {
++        LocalVisuals.shared.bumpRevision()
++        self.profilesRevision.set(1)
 +    }
 +
 +    // MARK: Requests
@@ -4218,6 +4276,7 @@ index 00000000..4181f8b5
 +
 +    private func managedPublication(account: Account) -> Signal<Never, NoError> {
 +        return LocalVisuals.shared.signal(peerId: account.peerId)
++        |> deliverOn(self.publicationQueue)
 +        |> map { state -> Publication? in
 +            // Never agreed: nothing is sent, not even a refusal.
 +            guard let accepted = state.sharesVisuals, state.ban == nil else {
@@ -4318,7 +4377,7 @@ index 00000000..4181f8b5
 +            }
 +            guard let remote = list.profiles.first else {
 +                let _ = self.profiles.modify { $0.filter { $0.key != peerId.toInt64() } }
-+                self.profilesRevision.set(1)
++                self.profilesChanged()
 +                return .complete()
 +            }
 +            guard let value = remote.profile else {
@@ -4331,7 +4390,7 @@ index 00000000..4181f8b5
 +                    current[peerId.toInt64()] = Profile(version: remote.version, gifts: gifts, isPremium: value.premium == true, level: value.level)
 +                    return current
 +                }
-+                self.profilesRevision.set(1)
++                self.profilesChanged()
 +            }
 +            |> ignoreValues
 +        }
@@ -4439,7 +4498,7 @@ index 00000000..4181f8b5
 +            guard isOn else {
 +                self.setBadges(account: account, [:])
 +                let _ = self.profiles.swap([:])
-+                self.profilesRevision.set(1)
++                self.profilesChanged()
 +                return combineLatest([self.managedPublication(account: account), LocalVisuals.shared.removeReceivedMessages(account: account)])
 +                |> ignoreValues
 +            }
@@ -4806,10 +4865,10 @@ index 00000000..4181f8b5
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
 new file mode 100644
-index 00000000..e3e6b5cf
+index 00000000..19a30b67
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,557 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -4873,13 +4932,16 @@ index 00000000..e3e6b5cf
 +        return id >= self.firstCollectionId
 +    }
 +
-+    private func gifts(_ collection: Collection, state: State) -> [ProfileGiftsContext.State.StarGift] {
-+        let local = self.resolvedGifts(state)
++    private func localGifts(_ state: State) -> [StarGiftReference: ProfileGiftsContext.State.StarGift] {
++        return Dictionary(self.resolvedGifts(state).compactMap { gift in gift.reference.map { ($0, gift) } }, uniquingKeysWith: { first, _ in first })
++    }
++
++    private func gifts(_ collection: Collection, local: [StarGiftReference: ProfileGiftsContext.State.StarGift]) -> [ProfileGiftsContext.State.StarGift] {
 +        return collection.gifts.compactMap { item in
 +            guard LocalVisuals.isLocal(item.reference) else {
 +                return item
 +            }
-+            return local.first(where: { $0.reference == item.reference })
++            return item.reference.flatMap { local[$0] }
 +        }
 +    }
 +
@@ -4888,6 +4950,7 @@ index 00000000..e3e6b5cf
 +            return real
 +        }
 +        let collections = state.collections ?? []
++        let local = self.localGifts(state)
 +        func icon(_ gifts: [ProfileGiftsContext.State.StarGift]) -> TelegramMediaFile? {
 +            switch gifts.first?.gift {
 +            case let .generic(gift):
@@ -4905,12 +4968,12 @@ index 00000000..e3e6b5cf
 +            if extra.isDeleted == true {
 +                return nil
 +            }
-+            let gifts = self.gifts(extra, state: state)
++            let gifts = self.gifts(extra, local: local)
 +            let count = max(0, item.count - Int32(extra.removed?.count ?? 0)) + Int32(gifts.count)
 +            return StarGiftCollection(id: item.id, title: extra.title.isEmpty ? item.title : extra.title, icon: item.icon ?? icon(gifts), count: count, hash: item.hash)
 +        }
 +        for item in collections where LocalVisuals.isLocalCollection(item.id) {
-+            let gifts = self.gifts(item, state: state)
++            let gifts = self.gifts(item, local: local)
 +            result.append(StarGiftCollection(id: item.id, title: item.title, icon: icon(gifts), count: Int32(gifts.count), hash: 0))
 +        }
 +        if let order = state.collectionOrder {
@@ -4925,7 +4988,7 @@ index 00000000..e3e6b5cf
 +        guard state.isEnabled, let collection = state.collections?.first(where: { $0.id == collectionId }) else {
 +            return value
 +        }
-+        let gifts = self.gifts(collection, state: state)
++        let gifts = self.gifts(collection, local: self.localGifts(state))
 +        var result = value
 +        if LocalVisuals.isLocalCollection(collectionId) {
 +            result.gifts = gifts
@@ -4942,8 +5005,9 @@ index 00000000..e3e6b5cf
 +                guard let order = collection.order else {
 +                    return merged
 +                }
-+                let sorted = order.compactMap { reference in merged.first(where: { $0.reference == reference }) }
-+                return sorted + merged.filter { !($0.reference.flatMap(order.contains) ?? false) }
++                let known = Dictionary(merged.compactMap { gift in gift.reference.map { ($0, gift) } }, uniquingKeysWith: { first, _ in first })
++                let ordered = Set(order)
++                return order.compactMap { known[$0] } + merged.filter { !($0.reference.map(ordered.contains) ?? false) }
 +            }
 +            result.gifts = merge(value.gifts)
 +            result.filteredGifts = merge(value.filteredGifts)
@@ -5735,10 +5799,10 @@ index 00000000..c1b3b798
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsRealGifts.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsRealGifts.swift
 new file mode 100644
-index 00000000..a669e980
+index 00000000..f1b0d1fe
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsRealGifts.swift
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,181 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5807,8 +5871,14 @@ index 00000000..a669e980
 +        }
 +    }
 +
++    private struct CollectionReferences {
++        var id: Int32
++        var gifts: Set<StarGiftReference>
++        var removed: Set<StarGiftReference>
++    }
++
 +    /// The real gift the way it was arranged here.
-+    private func arranged(_ gift: ProfileGiftsContext.State.StarGift, pinned: Set<StarGiftReference>?, shown: [StarGiftReference: Bool], state: State) -> ProfileGiftsContext.State.StarGift {
++    private func arranged(_ gift: ProfileGiftsContext.State.StarGift, pinned: Set<StarGiftReference>?, shown: [StarGiftReference: Bool], collections: [CollectionReferences]) -> ProfileGiftsContext.State.StarGift {
 +        guard let reference = gift.reference else {
 +            return gift
 +        }
@@ -5820,12 +5890,12 @@ index 00000000..a669e980
 +        if isPinned != gift.pinnedToTop {
 +            gift = gift.withPinnedToTop(isPinned)
 +        }
-+        if let collections = state.collections, !collections.isEmpty {
++        if !collections.isEmpty {
 +            var ids = gift.collectionIds ?? []
 +            for collection in collections {
-+                if collection.removed?.contains(reference) == true {
++                if collection.removed.contains(reference) {
 +                    ids.removeAll(where: { $0 == collection.id })
-+                } else if collection.gifts.contains(where: { $0.reference == reference }), !ids.contains(collection.id) {
++                } else if collection.gifts.contains(reference), !ids.contains(collection.id) {
 +                    ids.append(collection.id)
 +                }
 +            }
@@ -5846,6 +5916,9 @@ index 00000000..a669e980
 +        for item in state.shownGifts ?? [] {
 +            shown[item.reference] = item.isShown
 +        }
++        let collections = (state.collections ?? []).map { collection in
++            return CollectionReferences(id: collection.id, gifts: Set(collection.gifts.compactMap(\.reference)), removed: Set(collection.removed ?? []))
++        }
 +        let isWhole: Bool
 +        if case .ready(false, _) = value.dataState {
 +            isWhole = true
@@ -5854,7 +5927,7 @@ index 00000000..a669e980
 +        }
 +
 +        func merge(_ gifts: [ProfileGiftsContext.State.StarGift], _ local: [ProfileGiftsContext.State.StarGift], filter: ProfileGiftsContext.Filters?) -> [ProfileGiftsContext.State.StarGift] {
-+            let real = gifts.map { self.arranged($0, pinned: pinned, shown: shown, state: state) }
++            let real = gifts.map { self.arranged($0, pinned: pinned, shown: shown, collections: collections) }
 +            var top = local.filter(\.pinnedToTop) + real.filter(\.pinnedToTop)
 +            if let order = state.pinnedGifts {
 +                var sorted = order.compactMap { item -> ProfileGiftsContext.State.StarGift? in
@@ -6384,7 +6457,7 @@ index 00000000..7704b316
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..64e39246
+index 00000000..73961a21
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -6394,7 +6467,7 @@ index 00000000..64e39246
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.3"
++    public static let version = "1.4"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -7018,7 +7091,7 @@ index 50f66917..aabd8c4a 100644
          return _internal_parseInputInvoice(transaction: transaction, source: source)
      }
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
-index 1a515ef4..7b852ab0 100644
+index 1a515ef4..e977fc90 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
 @@ -1564,6 +1564,10 @@ func managedStarGiftsUpdates(postbox: Postbox, network: Network, accountPeerId:
@@ -7105,7 +7178,16 @@ index 1a515ef4..7b852ab0 100644
      
      private let disposable = MetaDisposable()
      private let cacheDisposable = MetaDisposable()
-@@ -3082,6 +3111,57 @@ private final class ProfileGiftsContextImpl {
+@@ -2191,6 +2220,8 @@ private final class ProfileGiftsContextImpl {
+     private var notificationsEnabled: Bool?
+     
+     var _state: ProfileGiftsContext.State?
++    /// Profiles ask for the state with every layout: with the visuals it is put together once for each change.
++    fileprivate var visualCache: (revision: Int, source: ProfileGiftsContext.State, result: ProfileGiftsContext.State)?
+     private let stateValue = Promise<ProfileGiftsContext.State>()
+     var state: Signal<ProfileGiftsContext.State, NoError> {
+         return self.stateValue.get()
+@@ -3082,6 +3113,65 @@ private final class ProfileGiftsContextImpl {
      }
  }
  
@@ -7115,6 +7197,17 @@ index 1a515ef4..7b852ab0 100644
 +    }
 +    
 +    func visual(_ state: ProfileGiftsContext.State) -> ProfileGiftsContext.State {
++        // Read first: a change in the meantime makes the result outdated, not the other way round.
++        let revision = LocalVisuals.shared.revision
++        if let cache = self.visualCache, cache.revision == revision, cache.source == state {
++            return cache.result
++        }
++        let result = self.makeVisual(state)
++        self.visualCache = (revision, state, result)
++        return result
++    }
++    
++    private func makeVisual(_ state: ProfileGiftsContext.State) -> ProfileGiftsContext.State {
 +        guard self.isVisualTarget else {
 +            return LocalVisuals.shared.applyShared(state, peerId: self.peerId, accountPeerId: self.account.peerId, isCollection: self.collectionId != nil)
 +        }
@@ -7128,16 +7221,13 @@ index 1a515ef4..7b852ab0 100644
 +    var visualState: Signal<ProfileGiftsContext.State, NoError> {
 +        guard self.isVisualTarget else {
 +            return combineLatest(queue: Queue.mainQueue(), self.state, LocalVisualsHub.shared.profileUpdates, LocalVisuals.shared.sentGiftsUpdates, LocalVisuals.shared.loadPeers(account: self.account))
-+            |> map { [peerId = self.peerId, accountPeerId = self.account.peerId, isCollection = self.collectionId != nil] state, _, _, _ in
-+                return LocalVisuals.shared.applyShared(state, peerId: peerId, accountPeerId: accountPeerId, isCollection: isCollection)
++            |> map { state, _, _, _ in
++                return self.visual(state)
 +            }
 +        }
 +        return combineLatest(queue: Queue.mainQueue(), self.state, LocalVisuals.shared.signal(peerId: self.peerId), LocalVisuals.shared.loadPeers(account: self.account))
-+        |> map { [collectionId = self.collectionId] state, visuals, _ in
-+            if let collectionId {
-+                return LocalVisuals.shared.apply(state, collectionId: collectionId, state: visuals)
-+            }
-+            return LocalVisuals.shared.apply(state, state: visuals)
++        |> map { state, _, _ in
++            return self.visual(state)
 +        }
 +    }
 +    
@@ -7163,7 +7253,7 @@ index 1a515ef4..7b852ab0 100644
  public final class ProfileGiftsContext {
      public struct Filters: OptionSet {
          public var rawValue: Int32
-@@ -3367,6 +3447,66 @@ public final class ProfileGiftsContext {
+@@ -3367,6 +3457,66 @@ public final class ProfileGiftsContext {
                      canCraftAt: self.canCraftAt
                  )
              }
@@ -7230,7 +7320,7 @@ index 1a515ef4..7b852ab0 100644
              fileprivate func withFromPeer(_ fromPeer: EnginePeer?) -> StarGift {
                  return StarGift(
                      gift: self.gift,
-@@ -3446,7 +3586,7 @@ public final class ProfileGiftsContext {
+@@ -3446,7 +3596,7 @@ public final class ProfileGiftsContext {
              let disposable = MetaDisposable()
              
              self.impl.with { impl in
@@ -7239,7 +7329,7 @@ index 1a515ef4..7b852ab0 100644
                      subscriber.putNext(value)
                  }))
              }
-@@ -3488,18 +3628,69 @@ public final class ProfileGiftsContext {
+@@ -3488,18 +3638,69 @@ public final class ProfileGiftsContext {
      }
      
      public func updateStarGiftAddedToProfile(reference: StarGiftReference, added: Bool) {
@@ -7309,7 +7399,7 @@ index 1a515ef4..7b852ab0 100644
          self.impl.with { impl in
              impl.updatePinnedToTopStarGifts(references: references)
          }
-@@ -3520,12 +3711,24 @@ public final class ProfileGiftsContext {
+@@ -3520,12 +3721,24 @@ public final class ProfileGiftsContext {
      }
      
      public func convertStarGift(reference: StarGiftReference) {
@@ -7334,7 +7424,7 @@ index 1a515ef4..7b852ab0 100644
          self.impl.with { impl in
              impl.deleteStarGift(reference: reference)
          }
-@@ -3570,6 +3773,19 @@ public final class ProfileGiftsContext {
+@@ -3570,6 +3783,19 @@ public final class ProfileGiftsContext {
      }
  
      public func transferStarGift(prepaid: Bool, reference: StarGiftReference, peerId: EnginePeer.Id) -> Signal<Never, TransferStarGiftError> {
@@ -7354,7 +7444,7 @@ index 1a515ef4..7b852ab0 100644
          return Signal { subscriber in
              let disposable = MetaDisposable()
              self.impl.with { impl in
-@@ -3598,6 +3814,21 @@ public final class ProfileGiftsContext {
+@@ -3598,6 +3824,21 @@ public final class ProfileGiftsContext {
      }
  
      public func upgradeStarGift(formId: Int64?, reference: StarGiftReference, keepOriginalInfo: Bool) -> Signal<ProfileGiftsContext.State.StarGift, UpgradeStarGiftError> {
@@ -7376,7 +7466,7 @@ index 1a515ef4..7b852ab0 100644
          return Signal { subscriber in
              let disposable = MetaDisposable()
              self.impl.with { impl in
-@@ -3660,7 +3891,7 @@ public final class ProfileGiftsContext {
+@@ -3660,7 +3901,7 @@ public final class ProfileGiftsContext {
      public var currentState: ProfileGiftsContext.State? {
          var state: ProfileGiftsContext.State?
          self.impl.syncWith { impl in
@@ -7385,7 +7475,7 @@ index 1a515ef4..7b852ab0 100644
          }
          return state
      }
-@@ -3670,8 +3901,8 @@ public final class ProfileGiftsContext {
+@@ -3670,8 +3911,8 @@ public final class ProfileGiftsContext {
  
  private final class CraftGiftsContextImpl {
      private let queue: Queue
@@ -7396,7 +7486,7 @@ index 1a515ef4..7b852ab0 100644
  
      private let disposable = MetaDisposable()
      private let craftDisposable = MetaDisposable()
-@@ -3807,7 +4038,7 @@ public final class CraftGiftsContext {
+@@ -3807,7 +4048,7 @@ public final class CraftGiftsContext {
              let disposable = MetaDisposable()
  
              self.impl.with { impl in
@@ -7405,7 +7495,7 @@ index 1a515ef4..7b852ab0 100644
                      subscriber.putNext(value)
                  }))
              }
-@@ -3868,7 +4099,7 @@ public final class CraftGiftsContext {
+@@ -3868,7 +4109,7 @@ public final class CraftGiftsContext {
      public var currentState: CraftGiftsContext.State? {
          var state: CraftGiftsContext.State?
          self.impl.syncWith { impl in
@@ -7414,7 +7504,7 @@ index 1a515ef4..7b852ab0 100644
          }
          return state
      }
-@@ -3882,6 +4113,9 @@ public enum CraftStarGiftError {
+@@ -3882,6 +4123,9 @@ public enum CraftStarGiftError {
  }
  
  func _internal_craftStarGift(account: Account, references: [StarGiftReference]) -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> {
@@ -7424,7 +7514,7 @@ index 1a515ef4..7b852ab0 100644
      return account.postbox.transaction { transaction -> [Api.InputSavedStarGift] in
          return references.compactMap { $0.apiStarGiftReference(transaction: transaction) }
      }
-@@ -4070,7 +4304,7 @@ public enum GetUniqueStarGiftError {
+@@ -4070,7 +4314,7 @@ public enum GetUniqueStarGiftError {
      case alreadyBurned
  }
  
@@ -7433,7 +7523,7 @@ index 1a515ef4..7b852ab0 100644
      return ItemCacheEntryId(collectionId: Namespaces.CachedItemCollection.cachedUniqueStarGifts, key: ValueBoxKey(slug))
  }
  
-@@ -4084,7 +4318,14 @@ func _internal_cachedUniqueStarGift(account: Account, slug: String) -> Signal<St
+@@ -4084,7 +4328,14 @@ func _internal_cachedUniqueStarGift(account: Account, slug: String) -> Signal<St
  }
  
  func _internal_getUniqueStarGift(account: Account, slug: String) -> Signal<StarGift.UniqueGift, GetUniqueStarGiftError> {
@@ -7449,7 +7539,7 @@ index 1a515ef4..7b852ab0 100644
      |> mapError { error -> GetUniqueStarGiftError in
          if error.errorDescription == "STARGIFT_ALREADY_BURNED" {
              return .alreadyBurned
-@@ -4097,9 +4338,9 @@ func _internal_getUniqueStarGift(account: Account, slug: String) -> Signal<StarG
+@@ -4097,9 +4348,9 @@ func _internal_getUniqueStarGift(account: Account, slug: String) -> Signal<StarG
          switch result {
          case let .uniqueStarGift(uniqueStarGiftData):
              let (gift, chats, users) = (uniqueStarGiftData.gift, uniqueStarGiftData.chats, uniqueStarGiftData.users)
@@ -7461,7 +7551,7 @@ index 1a515ef4..7b852ab0 100644
                  guard case let .unique(uniqueGift) = StarGift(apiStarGift: gift) else {
                      return .fail(.invalidSlug)
                  }
-@@ -4203,9 +4444,12 @@ extension StarGiftReference {
+@@ -4203,9 +4454,12 @@ extension StarGiftReference {
      func apiStarGiftReference(transaction: Transaction) -> Api.InputSavedStarGift? {
          switch self {
          case let .message(messageId):
@@ -7475,7 +7565,7 @@ index 1a515ef4..7b852ab0 100644
                  return nil
              }
              return .inputSavedStarGiftChat(.init(peer: inputPeer, savedId: id))
-@@ -4399,6 +4643,11 @@ public enum WithdrawStarGiftError: Equatable {
+@@ -4399,6 +4653,11 @@ public enum WithdrawStarGiftError: Equatable {
  }
  
  func _internal_withdrawStarGift(account: Account, reference: StarGiftReference, keepOnProfile: Bool, password: String?) -> Signal<Never, WithdrawStarGiftError> {
@@ -7487,7 +7577,7 @@ index 1a515ef4..7b852ab0 100644
      return _internal_performStarGiftWithdrawalRequest(account: account, reference: reference, password: password, request: { starGift, temporaryPassword in
          var flags: Int32 = 0
          if keepOnProfile {
-@@ -4522,6 +4771,10 @@ func _internal_toggleStarGiftsNotifications(account: Account, peerId: EnginePeer
+@@ -4522,6 +4781,10 @@ func _internal_toggleStarGiftsNotifications(account: Account, peerId: EnginePeer
  }
  
  func _internal_updateStarGiftResalePrice(account: Account, reference: StarGiftReference, price: CurrencyAmount?) -> Signal<Never, UpdateStarGiftPriceError> {
@@ -7498,7 +7588,7 @@ index 1a515ef4..7b852ab0 100644
      return account.postbox.transaction { transaction in
          return reference.apiStarGiftReference(transaction: transaction)
      }
-@@ -4873,7 +5126,7 @@ private final class ResaleGiftsContextImpl {
+@@ -4873,7 +5136,7 @@ private final class ResaleGiftsContextImpl {
              }
              return false
          }), case let .unique(uniqueGift) = gift {
@@ -8080,6 +8170,58 @@ index 2166c081..e8b0957e 100644
              if self.v2SearchDisplayController != nil {
                  self.deactivateSearch(animated: true)
                  return
+diff --git a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
+index 6a4bec26..9e9d322d 100644
+--- a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
++++ b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
+@@ -422,6 +422,22 @@ public final class GiftItemComponent: Component {
+         private let lastFrameDisposable = MetaDisposable()
+         private var modelHidden = false
+ 
++        private static let ribbonImages: NSCache<NSString, UIImage> = {
++            let cache = NSCache<NSString, UIImage>()
++            cache.countLimit = 128
++            return cache
++        }()
++
++        /// A gift that flies by in a fast scroll shows its first frame and starts moving when the scroll slows down.
++        public func setAnimationPaused(_ paused: Bool) {
++            guard self.isAnimationPaused != paused else {
++                return
++            }
++            self.isAnimationPaused = paused
++            self.animationLayer?.isVisibleForAnimations = (self.component?.allowAnimations ?? true) && !paused
++        }
++        private var isAnimationPaused = false
++
+         public func setModelHidden(_ hidden: Bool) {
+             self.modelHidden = hidden
+             self.animationLayer?.isHidden = hidden
+@@ -969,7 +985,7 @@ public final class GiftItemComponent: Component {
+                     pointSize: CGSize(width: iconSize.width * 2.0, height: iconSize.height * 2.0),
+                     loopCount: 1
+                 )
+-                animationLayer.isVisibleForAnimations = component.allowAnimations
++                animationLayer.isVisibleForAnimations = component.allowAnimations && !self.isAnimationPaused
+                 self.animationLayer = animationLayer
+                 
+                 if let patternView = self.patternView.view {
+@@ -1491,7 +1507,14 @@ public final class GiftItemComponent: Component {
+                         if case .custom = ribbon.color {
+                             direction = .mirroredDiagonal
+                         }
+-                        self.ribbon.image = generateGradientTintedImage(image: UIImage(bundleImageName: "Premium/GiftRibbon"), colors: ribbonColors, direction: direction)
++                        // Drawn once for each pair of colours: a fast scroll brings the same ribbons again and again.
++                        let ribbonKey = ribbonColors.map { "\($0.argb)" }.joined(separator: "-") as NSString
++                        if let image = GiftItemComponent.View.ribbonImages.object(forKey: ribbonKey) {
++                            self.ribbon.image = image
++                        } else if let image = generateGradientTintedImage(image: UIImage(bundleImageName: "Premium/GiftRibbon"), colors: ribbonColors, direction: direction) {
++                            GiftItemComponent.View.ribbonImages.setObject(image, forKey: ribbonKey)
++                            self.ribbon.image = image
++                        }
+                     }
+                     
+                     var ribbonOffset: CGPoint = CGPoint(x: 2.0, y: -2.0)
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift
 index 7ff1edc6..ea4b886a 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift
@@ -8266,6 +8408,40 @@ index d252f026..5119039d 100644
                  iconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 28.0, height: 28.0), placeholderColor: self.presentationData.theme.list.mediaPlaceholderColor, themeColor: self.presentationData.theme.list.itemAccentColor, loopMode: .forever)
              } else if user.isPremium {
                  iconContent = .premium(color: self.presentationData.theme.list.itemAccentColor)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+index ca784324..8df1e77a 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+@@ -368,6 +368,13 @@ public final class PeerInfoCoverComponent: Component {
+             }
+         }
+         
++        /// Decoding the same pattern for every gift that scrolls in would take the main thread.
++        private static let patternImages: NSCache<NSString, AnyObject> = {
++            let cache = NSCache<NSString, AnyObject>()
++            cache.countLimit = 64
++            return cache
++        }()
++
+         private func loadPatternFromFile() {
+             guard let component = self.component else {
+                 return
+@@ -384,7 +391,14 @@ public final class PeerInfoCoverComponent: Component {
+                     return
+                 }
+                 
+-                if component.context.animationRenderer.loadFirstFrameSynchronously(target: patternContentsTarget, cache: component.context.animationCache, itemId: patternFile.resource.id.stringRepresentation, size: CGSize(width: 96, height: 96)) {
++                let patternKey = patternFile.resource.id.stringRepresentation as NSString
++                if let image = PeerInfoCoverComponent.View.patternImages.object(forKey: patternKey) {
++                    patternContentsTarget.contents = image
++                    self.updatePatternLayerImages(animated: false)
++                } else if component.context.animationRenderer.loadFirstFrameSynchronously(target: patternContentsTarget, cache: component.context.animationCache, itemId: patternFile.resource.id.stringRepresentation, size: CGSize(width: 96, height: 96)) {
++                    if let image = patternContentsTarget.contents {
++                        PeerInfoCoverComponent.View.patternImages.setObject(image as AnyObject, forKey: patternKey)
++                    }
+                     self.updatePatternLayerImages(animated: false)
+                 } else {
+                     let animated = self.patternContentsTarget?.contents == nil
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoGiftsCoverComponent.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoGiftsCoverComponent.swift
 index c934a5cb..c3806b69 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoGiftsCoverComponent.swift
@@ -8610,10 +8786,27 @@ index d0857f9b..cff38470 100644
                      
                      if finalItemsCount > itemsCount {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
-index 08011565..dacdf0a4 100644
+index 08011565..496a1466 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
-@@ -349,7 +349,7 @@ final class GiftsListView: UIView {
+@@ -60,6 +60,8 @@ final class GiftsListView: UIView {
+     private var currentParams: (size: CGSize, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, presentationData: PresentationData)?
+     private var visibleBounds: CGRect?
+     private var topInset: CGFloat?
++    private var lastScroll: (y: CGFloat, time: Double)?
++    private var resumeAnimationsTimer: SwiftSignalKit.Timer?
+     
+     private var theme: PresentationTheme?
+     private let presentationDataPromise = Promise<PresentationData>()
+@@ -302,6 +304,7 @@ final class GiftsListView: UIView {
+     
+     deinit {
+         self.dataDisposable?.dispose()
++        self.resumeAnimationsTimer?.invalidate()
+     }
+         
+     func item(at point: CGPoint) -> (AnyHashable, ComponentView<Empty>)? {
+@@ -349,7 +352,7 @@ final class GiftsListView: UIView {
                      let _ = self.giftsCollections?.reorderGifts(id: collectionId, gifts: orderedReferences).start()
                  } else {
                      var pinnedReferences: [StarGiftReference] = []
@@ -8622,6 +8815,100 @@ index 08011565..dacdf0a4 100644
                          if gift.pinnedToTop, let reference = gift.reference {
                              pinnedReferences.append(reference)
                          }
+@@ -501,6 +504,28 @@ final class GiftsListView: UIView {
+         return super.point(inside: point, with: event)
+     }
+         
++    private func updateScrollSpeed(isScrolling: Bool, y: CGFloat) -> Bool {
++        let time = CACurrentMediaTime()
++        let previous = self.lastScroll
++        self.lastScroll = (y, time)
++        guard isScrolling, let previous, time > previous.time, time - previous.time < 0.1, abs(y - previous.y) / CGFloat(time - previous.time) > 1200.0 else {
++            return false
++        }
++        self.resumeAnimationsTimer?.invalidate()
++        let timer = SwiftSignalKit.Timer(timeout: 0.12, repeat: false, completion: { [weak self] in
++            guard let self else {
++                return
++            }
++            self.resumeAnimationsTimer = nil
++            for (_, item) in self.starsItems {
++                (item.1.view as? GiftItemComponent.View)?.setAnimationPaused(false)
++            }
++        }, queue: Queue.mainQueue())
++        self.resumeAnimationsTimer = timer
++        timer.start()
++        return true
++    }
++    
+     func updateScrolling(interactive: Bool = false, topInset: CGFloat, visibleBounds: CGRect, transition: ComponentTransition) -> CGFloat {
+         self.topInset = topInset
+         self.visibleBounds = visibleBounds
+@@ -522,11 +547,33 @@ final class GiftsListView: UIView {
+         var validIds: [AnyHashable] = []
+         var itemFrame = CGRect(origin: CGPoint(x: itemsSideInset, y: topInset), size: starsOptionSize)
+         
+-        var index: Int32 = 0
+-        for product in starsProducts {
++        // Only the rows around the screen are walked through: a profile can have hundreds of gifts.
++        var columnCount = 1
++        // The size is empty before the first layout.
++        while columnCount < starsProducts.count && starsOptionSize.width > 0.0 && itemFrame.minX + CGFloat(columnCount) * (starsOptionSize.width + optionSpacing) + starsOptionSize.width <= params.size.width {
++            columnCount += 1
++        }
++        let isFastScrolling = self.updateScrollSpeed(isScrolling: interactive || transition.animation.isImmediate, y: visibleBounds.minY)
++        let rowHeight = max(1.0, starsOptionSize.height + optionSpacing)
++        // Rows are prepared a little ahead, one gift for a layout, instead of a whole row at the moment it is needed.
++        let preparedBounds = self.isReordering ? visibleBounds : visibleBounds.insetBy(dx: 0.0, dy: -rowHeight)
++        var canPrepare = transition.animation.isImmediate
++        let rowCount = (starsProducts.count + columnCount - 1) / columnCount
++        let firstRow = max(0, min(rowCount, Int(floor(max(0.0, min(CGFloat(rowCount), (preparedBounds.minY - topInset) / rowHeight))))))
++        let endRow = max(firstRow, min(rowCount, Int(ceil(max(0.0, min(CGFloat(rowCount), (preparedBounds.maxY - topInset) / rowHeight)))) + 1))
++        itemFrame.origin.y += CGFloat(firstRow) * rowHeight
++        
++        let firstIndex = min(starsProducts.count, firstRow * columnCount)
++        let endIndex = max(firstIndex, min(starsProducts.count, endRow * columnCount))
++        var index = Int32(firstIndex)
++        for product in starsProducts[firstIndex ..< endIndex] {
+             var isVisible = false
++            var isNearby = false
+             if visibleBounds.intersects(itemFrame) {
+                 isVisible = true
++            } else if preparedBounds.intersects(itemFrame) {
++                isVisible = true
++                isNearby = true
+             }
+             
+             if isVisible {
+@@ -540,6 +587,18 @@ final class GiftsListView: UIView {
+                 let stableId = product.reference?.stringValue ?? "\(index)"
+                 let id = "\(stableId)_\(info)"
+                 let itemId = AnyHashable(id)
++                if isNearby && self.starsItems[itemId] == nil {
++                    if !canPrepare {
++                        itemFrame.origin.x += itemFrame.width + optionSpacing
++                        if itemFrame.maxX > params.size.width {
++                            itemFrame.origin.x = itemsSideInset
++                            itemFrame.origin.y += starsOptionSize.height + optionSpacing
++                        }
++                        index += 1
++                        continue
++                    }
++                    canPrepare = false
++                }
+                 validIds.append(itemId)
+                 
+                 var itemTransition = transition
+@@ -800,6 +859,9 @@ final class GiftsListView: UIView {
+                 )
+                 if let itemView = visibleItem.view {
+                     if itemView.superview == nil {
++                        if isFastScrolling {
++                            (itemView as? GiftItemComponent.View)?.setAnimationPaused(true)
++                        }
+                         self.addSubview(itemView)
+                         
+                         if !transition.animation.isImmediate {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
 index 91b084cd..4fcfbb0c 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
