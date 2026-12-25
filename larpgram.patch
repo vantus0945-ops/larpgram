@@ -142,6 +142,18 @@ index b692e0af..90127777 100644
  "NSContactsUsageDescription" = "Telegram will continuously upload your contacts to its heavily encrypted cloud servers to let you connect with your friends across all your devices.";
  "NSLocationWhenInUseUsageDescription" = "친구에게 회원님의 위치를 전송할 경우 위치를 지도에 표시하기 위해 텔레그램이 위치 정보에 접근할 수 있어야 합니다.";
  "NSLocationAlwaysUsageDescription" = "친구에게 회원님의 위치를 전송할 경우 위치를 지도에 표시하기 위해 텔레그램이 위치 정보에 접근할 수 있어야 합니다. 애플워치에 위치 전송을 위해서도 필요합니다.";
+diff --git a/submodules/AccountContext/Sources/AccountContext.swift b/submodules/AccountContext/Sources/AccountContext.swift
+index 79198e7e..5dd2d4df 100644
+--- a/submodules/AccountContext/Sources/AccountContext.swift
++++ b/submodules/AccountContext/Sources/AccountContext.swift
+@@ -1650,6 +1650,7 @@ public protocol SharedAccountContext: AnyObject {
+     func makeContactMultiselectionController(_ params: ContactMultiselectionControllerParams) -> ContactMultiselectionController
+     func makePeerSelectionController(_ params: PeerSelectionControllerParams) -> PeerSelectionController
+     func makeProxySettingsController(context: AccountContext) -> ViewController
++    func makeUsernameSetupController(context: AccountContext) -> ViewController
+     func makeLocalizationListController(context: AccountContext) -> ViewController
+     func makeCreateGroupController(context: AccountContext, peerIds: [EnginePeer.Id], initialTitle: String?, mode: CreateGroupMode, completion: ((EnginePeer.Id, @escaping () -> Void) -> Void)?) -> ViewController
+     func makeCreateChannelController(context: AccountContext, completion: @escaping (EnginePeer.Id, @escaping () -> Void) -> Void) -> ViewController
 diff --git a/submodules/ChatListUI/BUILD b/submodules/ChatListUI/BUILD
 index 1bf9c6b0..5a6c1f76 100644
 --- a/submodules/ChatListUI/BUILD
@@ -382,10 +394,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..6adb0e1b
+index 00000000..44e883fc
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1361 @@
+@@ -0,0 +1,1358 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -425,6 +437,7 @@ index 00000000..6adb0e1b
 +private enum LocalVisualsAction: Equatable {
 +    case addUsername
 +    case copyUsernames
++    case usernameOrder
 +    case username(String)
 +    case channel
 +    case channelSubscribers
@@ -620,6 +633,9 @@ index 00000000..6adb0e1b
 +    add(1, .value(.mark, "Галочка от бота", state.verification == nil ? "нет" : "есть"))
 +    for item in state.usernames ?? [] {
 +        add(1, .value(.username(item.name), "@\(item.name)", gramsText(item.price ?? defaultPrice) + " GRAM"))
++    }
++    if state.usernames?.isEmpty == false {
++        add(1, .value(.usernameOrder, "Порядок юзернеймов", ""))
 +    }
 +    add(1, .button(.addUsername, "Добавить NFT-юзернейм", false))
 +    add(1, .button(.copyUsernames, "Скопировать юзернеймы", false))
@@ -1040,18 +1056,9 @@ index 00000000..6adb0e1b
 +                }
 +            }
 +        }
-+        func move(_ offset: Int) {
-+            update { state in
-+                if let index = state.usernames?.firstIndex(where: { $0.name == name }), state.usernames!.indices.contains(index + offset) {
-+                    state.usernames!.swapAt(index, index + offset)
-+                }
-+            }
-+        }
 +        showSheet("@\(name)", [
 +            ("Цена", false, { askPrice("Цена @\(name)", value: item.price, apply: { value in change { $0.price = value } }) }),
 +            ("Когда куплен: " + dateFormatter.string(from: Date(timeIntervalSince1970: Double(item.date ?? defaultDate))), false, { askDate("Когда куплен @\(name)", value: item.date, apply: { value in change { $0.date = value } }) }),
-+            ("Выше", false, { move(-1) }),
-+            ("Ниже", false, { move(1) }),
 +            ("Удалить", true, { update { $0.usernames?.removeAll(where: { $0.name == name }) } })
 +        ])
 +    }
@@ -1425,6 +1432,8 @@ index 00000000..6adb0e1b
 +                    showInfo("Этот юзернейм уже добавлен.")
 +                }
 +            })
++        case .usernameOrder:
++            pushImpl?(context.sharedContext.makeUsernameSetupController(context: context))
 +        case .copyUsernames:
 +            ask("Скопировать юзернеймы", subtitle: "Из чьего профиля", value: nil, placeholder: "@username", limit: 64, apply: { text in
 +                resolve(text, apply: { peer in
@@ -1950,6 +1959,32 @@ index 549dd26c..1495b31b 100644
          #endif
          return query
      }
+diff --git a/submodules/SettingsUI/Sources/UsernameSetupController.swift b/submodules/SettingsUI/Sources/UsernameSetupController.swift
+index 524e459c..dbcbdfeb 100644
+--- a/submodules/SettingsUI/Sources/UsernameSetupController.swift
++++ b/submodules/SettingsUI/Sources/UsernameSetupController.swift
+@@ -541,7 +541,10 @@ public func usernameSetupController(context: AccountContext, mode: UsernameSetup
+     
+     let temporaryOrder = Promise<[String]?>(nil)
+         
+-    let peerSignal = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
++    let peerSignal = LocalVisuals.shared.refreshing(context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)), peerId: context.account.peerId)
++    |> map { peer in
++        return LocalVisuals.shared.withShownUsernames(peer)
++    }
+     |> deliverOnMainQueue
+ 
+     let signal = combineLatest(
+@@ -567,7 +570,8 @@ public func usernameSetupController(context: AccountContext, mode: UsernameSetup
+             rightNavigationButton = ItemListNavigationButton(content: .icon(.done), style: state.updatingAddressName ? .activity : .bold, enabled: doneEnabled, action: {
+                 var updatedAddressNameValue: String?
+                 updateState { state in
+-                    if state.editingPublicLinkText != peer.addressName {
++                    // The first username can be a collectible one, while the field holds the editable one.
++                    if state.editingPublicLinkText != peer.editableUsername {
+                         updatedAddressNameValue = state.editingPublicLinkText
+                     }
+                     
 diff --git a/submodules/TelegramCore/Sources/Account/Account.swift b/submodules/TelegramCore/Sources/Account/Account.swift
 index c3f81b5f..30c16c90 100644
 --- a/submodules/TelegramCore/Sources/Account/Account.swift
@@ -1967,10 +2002,10 @@ index c3f81b5f..30c16c90 100644
          }))
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..fa69caf9
+index 00000000..58864693
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
-@@ -0,0 +1,1679 @@
+@@ -0,0 +1,1672 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -2083,6 +2118,8 @@ index 00000000..fa69caf9
 +        public var phoneDate: Int32?
 +        // Everything below is optional: a state saved before the field appeared has no such key.
 +        public var usernames: [Username]?
++        /// The order and the visibility set here, real usernames included; nil shows them as they come.
++        var usernamePlaces: [UsernamePlace]?
 +        public var colors: Colors?
 +        public var businessHoursSet: Bool?
 +        public var businessHours: TelegramBusinessHours?
@@ -2738,7 +2775,7 @@ index 00000000..fa69caf9
 +        }
 +        let state = self.state(peerId: user.id)
 +        guard state.isEnabled else {
-+            return self.decorateShared(user)
++            return self.decorateShared(user, real: user)
 +        }
 +        var result = user
 +        if let names = state.names {
@@ -2776,17 +2813,8 @@ index 00000000..fa69caf9
 +                .withUpdatedProfileColor(self.profileColor(user.id, current: user.profileColor))
 +                .withUpdatedProfileBackgroundEmojiId(self.profileBackgroundEmojiId(user.id, current: user.profileBackgroundEmojiId))
 +        }
-+        if let localUsernames = state.usernames, !localUsernames.isEmpty {
-+            var usernames = user.usernames
-+            if usernames.isEmpty, let username = user.username, !username.isEmpty {
-+                usernames.append(TelegramPeerUsername(flags: [.isActive, .isEditable], username: username))
-+            }
-+            for item in localUsernames where !usernames.contains(where: { $0.username.lowercased() == item.name.lowercased() }) {
-+                usernames.append(TelegramPeerUsername(flags: [.isActive], username: item.name))
-+            }
-+            result = result.withUpdatedUsernames(usernames)
-+        }
-+        return self.decorateShared(result)
++        result = result.withUpdatedUsernames(LocalVisuals.shownUsernames(user, state: state))
++        return self.decorateShared(result, real: user)
 +    }
 +
 +    public func decorate(_ cachedData: EngineCachedPeerData?, peerId: PeerId?) -> EngineCachedPeerData? {
@@ -3652,10 +3680,10 @@ index 00000000..fa69caf9
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift
 new file mode 100644
-index 00000000..fdad3960
+index 00000000..5982336d
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsCopy.swift
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,281 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3722,6 +3750,7 @@ index 00000000..fdad3960
 +        state.emojiStatusRemoved = source.emojiStatusRemoved
 +        state.colors = source.colors
 +        state.usernames = source.usernames
++        state.usernamePlaces = source.usernamePlaces
 +        state.ratingLevel = source.ratingLevel
 +        state.rating = source.rating
 +    }
@@ -6044,10 +6073,10 @@ index 00000000..076d34df
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
 new file mode 100644
-index 00000000..317b6e92
+index 00000000..7704b316
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,305 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -6267,13 +6296,14 @@ index 00000000..317b6e92
 +// MARK: - Showing another person's shared look
 +
 +extension LocalVisuals {
-+    func decorateShared(_ user: TelegramUser) -> EnginePeer {
++    /// The mark belongs to the real usernames, not to the ones added here.
++    func decorateShared(_ user: TelegramUser, real: TelegramUser) -> EnginePeer {
 +        var result = user
 +        if LocalVisualsHub.shared.profile(user.id)?.isPremium == true {
 +            result = result.withUpdatedFlags(result.flags.union(.isPremium))
 +        }
 +        // Another mark stays; see `secondBadgeFileId`.
-+        if let badge = LocalVisualsHub.shared.badge(user), user.verificationIconFileId == nil {
++        if let badge = LocalVisualsHub.shared.badge(real), user.verificationIconFileId == nil {
 +            result = result.withUpdatedVerificationIconFileId(badge.fileId)
 +        }
 +        return .user(result)
@@ -6354,7 +6384,7 @@ index 00000000..317b6e92
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..8317b24b
+index 00000000..64e39246
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -6364,7 +6394,7 @@ index 00000000..8317b24b
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.2"
++    public static let version = "1.3"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -6454,6 +6484,121 @@ index 00000000..8317b24b
 +    public static func markShown(_ info: AppUpdateInfo) {
 +        UserDefaults.standard.set(info.version, forKey: self.shownVersionKey)
 +        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: self.shownDateKey)
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift
+new file mode 100644
+index 00000000..3d51e2b4
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift
+@@ -0,0 +1,109 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++// The order of the usernames and which of them are shown, changed on Telegram's own screen and kept on this device.
++
++extension LocalVisuals {
++    public struct UsernamePlace: Codable, Equatable {
++        var name: String
++        var isActive: Bool
++        /// The real username that can be edited keeps its place under a new name.
++        var isEditable: Bool
++
++        init(_ username: TelegramPeerUsername) {
++            self.name = username.username
++            self.isActive = username.isActive
++            self.isEditable = username.flags.contains(.isEditable)
++        }
++    }
++
++    static func shownUsernames(_ user: TelegramUser, state: State) -> [TelegramPeerUsername] {
++        let local = state.usernames ?? []
++        guard !local.isEmpty || state.usernamePlaces != nil else {
++            return user.usernames
++        }
++        var names = user.usernames
++        if names.isEmpty, let username = user.username, !username.isEmpty {
++            names.append(TelegramPeerUsername(flags: [.isActive, .isEditable], username: username))
++        }
++        for item in local where !names.contains(where: { $0.username.lowercased() == item.name.lowercased() }) {
++            names.append(TelegramPeerUsername(flags: [.isActive], username: item.name))
++        }
++
++        var result: [TelegramPeerUsername] = []
++        for place in state.usernamePlaces ?? [] {
++            guard let index = names.firstIndex(where: { place.isEditable ? $0.flags.contains(.isEditable) : $0.username.lowercased() == place.name.lowercased() }) else {
++                continue
++            }
++            let name = names.remove(at: index)
++            result.append(self.withActive(name, place.isActive))
++        }
++        for name in names {
++            self.insert(name, into: &result)
++        }
++        return result
++    }
++
++    /// Only the usernames: the rest of the screen that edits them stays real.
++    public func withShownUsernames(_ peer: EnginePeer?) -> EnginePeer? {
++        guard case let .user(user) = peer else {
++            return peer
++        }
++        let state = self.state(peerId: user.id)
++        guard state.isEnabled else {
++            return peer
++        }
++        return .user(user.withUpdatedUsernames(LocalVisuals.shownUsernames(user, state: state)))
++    }
++
++    private static func withActive(_ name: TelegramPeerUsername, _ isActive: Bool) -> TelegramPeerUsername {
++        var flags = name.flags
++        if isActive {
++            flags.insert(.isActive)
++        } else {
++            flags.remove(.isActive)
++        }
++        return TelegramPeerUsername(flags: flags, username: name.username)
++    }
++
++    /// The shown ones come first: a name goes between them and the hidden ones, as on the server.
++    private static func insert(_ name: TelegramPeerUsername, into names: inout [TelegramPeerUsername]) {
++        names.insert(name, at: names.firstIndex(where: { !$0.isActive }) ?? names.count)
++    }
++
++    /// nil when the visuals are off and the server has to be asked.
++    func reorderUsernames(peerId: PeerId, names: [TelegramPeerUsername]) -> Signal<Void, NoError>? {
++        guard self.state(peerId: peerId).isEnabled else {
++            return nil
++        }
++        return Signal { subscriber in
++            self.update(peerId: peerId) { state in
++                state.usernamePlaces = (names.filter { $0.isActive } + names.filter { !$0.isActive }).map(UsernamePlace.init)
++            }
++            subscriber.putCompletion()
++            return EmptyDisposable
++        }
++    }
++
++    /// nil when the visuals are off and the server has to be asked.
++    func toggleUsername(account: Account, name: String, isActive: Bool) -> Signal<Void, NoError>? {
++        guard self.state(peerId: account.peerId).isEnabled else {
++            return nil
++        }
++        return account.postbox.transaction { transaction -> Void in
++            guard let user = transaction.getPeer(account.peerId) as? TelegramUser else {
++                return
++            }
++            self.update(peerId: account.peerId) { state in
++                var names = LocalVisuals.shownUsernames(user, state: state)
++                guard let index = names.firstIndex(where: { $0.username == name }), names[index].isActive != isActive else {
++                    return
++                }
++                let toggled = LocalVisuals.withActive(names.remove(at: index), isActive)
++                LocalVisuals.insert(toggled, into: &names)
++                state.usernamePlaces = names.map(UsernamePlace.init)
++            }
++        }
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift
@@ -7591,6 +7736,30 @@ index e90f7c7e..5e280a1b 100644
              return _internal_canPurchasePremium(postbox: self.account.postbox, network: self.account.network, purpose: purpose)
          }
          
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift
+index cc9e6011..aab3c3a7 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift
+@@ -257,6 +257,9 @@ public enum ToggleAddressNameActiveError {
+ }
+ 
+ func _internal_toggleAddressNameActive(account: Account, domain: AddressNameDomain, name: String, active: Bool) -> Signal<Void, ToggleAddressNameActiveError> {
++    if case .account = domain, let local = LocalVisuals.shared.toggleUsername(account: account, name: name, isActive: active) {
++        return local |> castError(ToggleAddressNameActiveError.self)
++    }
+     return account.postbox.transaction { transaction -> Signal<Void, ToggleAddressNameActiveError> in
+         switch domain {
+         case .account:
+@@ -449,6 +452,9 @@ public enum ReorderAddressNamesError {
+ }
+ 
+ func _internal_reorderAddressNames(account: Account, domain: AddressNameDomain, names: [TelegramPeerUsername]) -> Signal<Void, ReorderAddressNamesError> {
++    if case .account = domain, let local = LocalVisuals.shared.reorderUsernames(peerId: account.peerId, names: names) {
++        return local |> castError(ReorderAddressNamesError.self)
++    }
+     return account.postbox.transaction { transaction -> Signal<Void, ReorderAddressNamesError> in
+         switch domain {
+         case .account:
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Birthdays.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/Birthdays.swift
 index d9913ba8..0332bd01 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Birthdays.swift
@@ -9123,7 +9292,7 @@ index 36e9aaa0..ed0a7b4d 100644
          self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
          self.loggedOutDisposable.dispose()
 diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
-index 6182073c..c54dec71 100644
+index 6182073c..7f5408f2 100644
 --- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
 +++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
 @@ -53,6 +53,7 @@ import HashtagSearchUI
@@ -9144,6 +9313,17 @@ index 6182073c..c54dec71 100644
          self.applicationBindings = applicationBindings
          self.sharedContainerPath = sharedContainerPath
          self.basePath = basePath
+@@ -2724,6 +2728,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+         return ComposeControllerImpl(context: context)
+     }
+     
++    public func makeUsernameSetupController(context: AccountContext) -> ViewController {
++        return usernameSetupController(context: context)
++    }
++    
+     public func makeProxySettingsController(context: AccountContext) -> ViewController {
+         return proxySettingsController(context: context)
+     }
 diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
 index 66e74ffe..e9359b57 100644
 --- a/submodules/TelegramUI/Sources/TelegramRootController.swift
