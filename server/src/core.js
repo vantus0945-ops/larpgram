@@ -45,8 +45,14 @@ const reply = (body, status = 200) => new Response(JSON.stringify(body), { statu
 const fail = (status, error) => reply({ error }, status)
 const isId = (v) => typeof v === 'string' && /^[a-z][a-z0-9_]{2,31}$/.test(v)
 
+/// Names of the gift collections by the id of the gift, for those newer than the list inside the app.
+export async function publicNames() {
+  const response = await fetch('https://api.changes.tg/ids', { cf: { cacheTtl: 1800, cacheEverything: true }, headers: { 'user-agent': 'Mozilla/5.0' } })
+  return response.ok ? response.json() : {}
+}
+
 /// `sql(query, ...args)` returns an array of rows.
-export async function handle(request, sql, env, now = Math.floor(Date.now() / 1000), about = publicAbout) {
+export async function handle(request, sql, env, now = Math.floor(Date.now() / 1000), about = publicAbout, names = publicNames) {
   const url = new URL(request.url)
   const route = `${request.method} ${url.pathname}`
   let body = {}
@@ -103,6 +109,12 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
     const token = random(32)
     sql('INSERT INTO sessions VALUES (?, ?, ?)', await sha256(token), link.user, now + LIMITS.session)
     return reply({ token, id: link.user })
+  }
+
+  if (route === 'GET /names') {
+    const list = await names().catch(() => null)
+    const valid = Object.entries(list ?? {}).filter(([id, name]) => /^\d{10,19}$/.test(id) && typeof name === 'string' && /^[\p{L}\p{N} .'’&-]{1,40}$/u.test(name))
+    return reply({ names: Object.fromEntries(valid.slice(0, 2000)) })
   }
 
   const bearer = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '')

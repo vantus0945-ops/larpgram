@@ -150,7 +150,7 @@ index c3f81b5f..61b43ac8 100644
                              }
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..2687d677
+index 00000000..6ca0c115
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 @@ -0,0 +1,1711 @@
@@ -1448,9 +1448,9 @@ index 00000000..2687d677
 +            resellAmounts: nil,
 +            resellForTonOnly: false,
 +            releasedBy: nil,
-+            valueAmount: sample.value?.valueAmount,
-+            valueCurrency: sample.value?.valueCurrency,
-+            valueUsdAmount: sample.value?.valueUsdAmount,
++            valueAmount: sample.value?.amount,
++            valueCurrency: sample.value?.currency,
++            valueUsdAmount: sample.value?.usdAmount,
 +            flags: [],
 +            themePeerId: nil,
 +            peerColor: nil,
@@ -1469,7 +1469,7 @@ index 00000000..2687d677
 +        }
 +        let sample = self.collectionTitle(account: account, gift: gift)
 +        |> mapToSignal { title in
-+            return self.collectibleSample(account: account, title: title ?? "Gift", total: gift.availability?.total ?? 100000)
++            return self.collectibleSample(account: account, title: title ?? LocalVisuals.unknownCollectionTitle, total: gift.availability?.total ?? 100000, stars: gift.price + (self.upgradePrice(gift) ?? 0))
 +        }
 +        return combineLatest(self.upgradeAttributes(account: account, giftId: gift.id), sample)
 +        |> castError(UpgradeStarGiftError.self)
@@ -1538,7 +1538,7 @@ index 00000000..2687d677
 +        guard let first = uniques.first else {
 +            return .fail(.generic)
 +        }
-+        return combineLatest(self.upgradeAttributes(account: account, giftId: first.giftId), self.collectibleSample(account: account, title: first.title, total: first.availability.total))
++        return combineLatest(self.upgradeAttributes(account: account, giftId: first.giftId), self.collectibleSample(account: account, title: first.title, total: first.availability.total, stars: nil))
 +        |> castError(CraftStarGiftError.self)
 +        |> mapToSignal { attributes, sample -> Signal<ProfileGiftsContext.State.StarGift, CraftStarGiftError> in
 +            guard LocalVisuals.hasCraftedModels(attributes), let unique = LocalVisuals.makeUnique(giftId: first.giftId, sample: sample, attributes: attributes, crafted: true, originalInfo: nil, owner: peerId) else {
@@ -1827,9 +1827,9 @@ index 00000000..2687d677
 +            resellAmounts: self.resellAmounts,
 +            resellForTonOnly: self.resellForTonOnly,
 +            releasedBy: self.releasedBy,
-+            valueAmount: sample.value?.valueAmount ?? self.valueAmount,
-+            valueCurrency: sample.value?.valueCurrency ?? self.valueCurrency,
-+            valueUsdAmount: sample.value?.valueUsdAmount ?? self.valueUsdAmount,
++            valueAmount: sample.value?.amount ?? self.valueAmount,
++            valueCurrency: sample.value?.currency ?? self.valueCurrency,
++            valueUsdAmount: sample.value?.usdAmount ?? self.valueUsdAmount,
 +            flags: self.flags,
 +            themePeerId: self.themePeerId,
 +            peerColor: self.peerColor,
@@ -2280,10 +2280,10 @@ index 00000000..35cfcbbc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..3f22de19
+index 00000000..84cd54dc
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,851 @@
+@@ -0,0 +1,867 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -2504,6 +2504,22 @@ index 00000000..3f22de19
 +            }
 +            return response.status == 200 ? try? JSONDecoder().decode(T.self, from: response.data) : nil
 +        }
++    }
++
++    private struct Names: Decodable {
++        var names: [String: String]
++    }
++
++    /// The names of the gift collections newer than the app.
++    func collectionNames() -> Signal<[Int64: String], NoError> {
++        return self.send("names", body: nil, token: nil)
++        |> map { response -> [Int64: String] in
++            guard let response, response.status == 200, let result = try? JSONDecoder().decode(Names.self, from: response.data) else {
++                return [:]
++            }
++            return Dictionary(result.names.compactMap { id, name in Int64(id).map { ($0, name) } }, uniquingKeysWith: { first, _ in first })
++        }
++        |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single([:]))
 +    }
 +
 +    struct Done: Decodable {
@@ -3137,10 +3153,10 @@ index 00000000..3f22de19
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
 new file mode 100644
-index 00000000..d90cee35
+index 00000000..911c3235
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,405 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3224,6 +3240,7 @@ index 00000000..d90cee35
 +        take(\.collections)
 +        take(\.collectionOrder)
 +        take(\.pinnedGifts)
++        take(\.giftOrder)
 +        take(\.shownGifts)
 +        take(\.sentGifts)
 +        take(\.sentGrams)
@@ -3238,7 +3255,9 @@ index 00000000..d90cee35
 +        take(\.birthday)
 +        take(\.copied)
 +        take(\.showsBadge)
-+        let ids = (local.receivedIds ?? []) + (remote.receivedIds ?? []).filter { !(local.receivedIds ?? []).contains($0) }
++        // Starts with the ones of the other device: with an order of its own each would send its list back forever.
++        let known = Set((remote.receivedIds ?? []) + (base.receivedIds ?? []))
++        let ids = (remote.receivedIds ?? []) + (local.receivedIds ?? []).filter { !known.contains($0) }
 +        state.receivedIds = ids.isEmpty ? nil : Array(ids.suffix(LocalVisuals.maxReceivedIds))
 +    }
 +
@@ -4240,10 +4259,10 @@ index 00000000..ceed606d
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsNames.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsNames.swift
 new file mode 100644
-index 00000000..ab7ad8dc
+index 00000000..588ab948
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsNames.swift
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,130 @@
 +// The names of the collections by the id of the gift. The catalog of Telegram gives a name only to the gifts on the market.
 +
 +let giftCollectionNames: [Int64: String] = [
@@ -4262,6 +4281,7 @@ index 00000000..ab7ad8dc
 +    5960747083030856414: "Clover Pin",
 +    6001538689543439169: "Cookie Heart",
 +    5841336413697606412: "Crystal Ball",
++    5897607679345427347: "Creamy Bowl",
 +    5868561433997870501: "Cupid Charm",
 +    5782988952268964995: "Desk Calendar",
 +    5868503709637411929: "Diamond Ring",
@@ -4375,10 +4395,10 @@ index 00000000..ab7ad8dc
 +]
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsOrder.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsOrder.swift
 new file mode 100644
-index 00000000..3a49193c
+index 00000000..2992ef9a
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsOrder.swift
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,188 @@
 +import Foundation
 +import Postbox
 +
@@ -4482,14 +4502,16 @@ index 00000000..3a49193c
 +        return result
 +    }
 +
-+    public func moveGift(peerId: PeerId, from: Int, to: Int, selected: Set<StarGiftReference> = [], current: ProfileGiftsContext.State) {
++    /// false: the gift cannot go there and stays where it was.
++    @discardableResult
++    public func moveGift(peerId: PeerId, from: Int, to: Int, selected: Set<StarGiftReference> = [], current: ProfileGiftsContext.State) -> Bool {
 +        guard current.filteredGifts.indices.contains(from) else {
-+            return
++            return false
 +        }
 +        let isPinned = current.filteredGifts[from].pinnedToTop
 +        let gifts = LocalVisuals.moved(current.filteredGifts, from: from, to: to, selected: selected)
 +        guard gifts != current.filteredGifts else {
-+            return
++            return false
 +        }
 +        if isPinned {
 +            // A pinned gift can be hidden by the filter.
@@ -4499,6 +4521,7 @@ index 00000000..3a49193c
 +        } else {
 +            self.arrangeGifts(peerId: peerId, references: gifts.compactMap(\.reference), current: current)
 +        }
++        return true
 +    }
 +
 +    /// `gifts` come without the pinned ones.
@@ -4558,6 +4581,10 @@ index 00000000..3a49193c
 +    /// The item of the "more" menus.
 +    public static func arrangeTitle(languageCode: String) -> String {
 +        return languageCode.hasPrefix("ru") ? "Поменять местами" : "Reorder Gifts"
++    }
++
++    public static func pinnedFirstText(languageCode: String) -> String {
++        return languageCode.hasPrefix("ru") ? "Закреплённые подарки всегда стоят первыми" : "Pinned gifts always come first"
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsProfile.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsProfile.swift
@@ -5139,10 +5166,10 @@ index 00000000..a2eb2957
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
 new file mode 100644
-index 00000000..4d5ede60
+index 00000000..f2a19019
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsSample.swift
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,163 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5150,13 +5177,22 @@ index 00000000..4d5ede60
 +// The numbers of a collection as Telegram states them: how many are issued, and the value of a collectible.
 +
 +extension LocalVisuals {
++    static let unknownCollectionTitle = "Gift"
++
++    struct CollectibleValue {
++        var amount: Int64
++        var currency: String
++        var usdAmount: Int64?
++    }
++
 +    struct CollectibleSample {
 +        var title: String
 +        var number: Int32
 +        var slug: String
 +        var availability: StarGift.UniqueGift.Availability
-+        /// The real collectible the value comes from.
-+        var value: StarGift.UniqueGift?
++        var value: CollectibleValue?
++        /// The numbers come from a real collectible.
++        var isReal: Bool
 +    }
 +
 +    static func collectibleSlug(title: String, number: Int32) -> String {
@@ -5186,23 +5222,70 @@ index 00000000..4d5ede60
 +        }
 +    }
 +
-+    /// A number that is already issued, with the real counters and value.
-+    func collectibleSample(account: Account, title: String, total: Int32) -> Signal<CollectibleSample, NoError> {
-+        func sample(_ gift: StarGift.UniqueGift) -> CollectibleSample {
-+            return CollectibleSample(title: gift.title, number: gift.number, slug: gift.slug, availability: gift.availability, value: gift)
++    /// Telegram states no value for some collectibles, mostly in the first days of a collection.
++    private func collectibleValue(account: Account, gift: StarGift.UniqueGift?, stars: Int64?) -> Signal<CollectibleValue?, NoError> {
++        // Cents for a star, the rate Telegram pays out by.
++        let estimate = stars.flatMap { $0 > 0 ? CollectibleValue(amount: $0 * 13 / 10, currency: "USD", usdAmount: $0 * 13 / 10) : nil }
++        guard let gift else {
++            return .single(estimate)
 +        }
-+        let number = Int32.random(in: 1 ... max(1, total))
-+        let fallback = CollectibleSample(title: title, number: number, slug: LocalVisuals.collectibleSlug(title: title, number: number), availability: StarGift.UniqueGift.Availability(issued: max(1, total), total: max(1, total)), value: nil)
-+        return self.firstCollectible(account: account, title: title, numbers: [1, 2, 3, 5, 10, 100])
-+        |> mapToSignal { known -> Signal<CollectibleSample, NoError> in
-+            guard let known else {
-+                return .single(fallback)
++        if let amount = gift.valueAmount, let currency = gift.valueCurrency {
++            return .single(CollectibleValue(amount: amount, currency: currency, usdAmount: gift.valueUsdAmount))
++        }
++        return _internal_getUniqueStarGiftValueInfo(account: account, slug: gift.slug)
++        |> take(1)
++        |> map { info -> CollectibleValue? in
++            guard let info, info.value > 0 else {
++                return estimate
 +            }
-+            let numbers = (0 ..< 5).map { _ in Int32.random(in: 1 ... max(1, known.availability.issued)) }
-+            return self.firstCollectible(account: account, title: title, numbers: numbers)
-+            |> map { sample($0 ?? known) }
++            return CollectibleValue(amount: info.value, currency: info.currency, usdAmount: info.currency == "USD" ? info.value : nil)
 +        }
-+        |> timeout(8.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(fallback))
++        |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(estimate))
++    }
++
++    /// A number that is already issued, with the real counters and value. `stars` is what the gift cost.
++    func collectibleSample(account: Account, title: String, total: Int32, stars: Int64?) -> Signal<CollectibleSample, NoError> {
++        let taken = Set(self.state(peerId: account.peerId).gifts.compactMap { item -> String? in
++            if case let .unique(gift) = item.gift.gift {
++                return gift.slug
++            }
++            return nil
++        })
++        func sample(number: Int32, availability: StarGift.UniqueGift.Availability, isReal: Bool) -> CollectibleSample {
++            return CollectibleSample(title: title, number: number, slug: LocalVisuals.collectibleSlug(title: title, number: number), availability: availability, value: nil, isReal: isReal)
++        }
++        let unknown = sample(number: Int32.random(in: 1 ... max(1, total)), availability: StarGift.UniqueGift.Availability(issued: max(1, total), total: max(1, total)), isReal: false)
++        let found = self.firstCollectible(account: account, title: title, numbers: [1, 2, 3, 5, 10, 100])
++        |> mapToSignal { known -> Signal<(CollectibleSample, StarGift.UniqueGift?), NoError> in
++            guard let known else {
++                return .single((unknown, nil))
++            }
++            let issued = known.availability.issued
++            if issued < 1000 {
++                // A collection that has just opened: the next free number, as Telegram gives it.
++                var number = max(0, issued) + 1
++                while taken.contains(LocalVisuals.collectibleSlug(title: title, number: number)) {
++                    number += 1
++                }
++                return .single((sample(number: number, availability: StarGift.UniqueGift.Availability(issued: number, total: max(number, known.availability.total)), isReal: true), known))
++            }
++            let numbers = (0 ..< 5).map { _ in Int32.random(in: 1 ... issued) }.filter { !taken.contains(LocalVisuals.collectibleSlug(title: title, number: $0)) }
++            return self.firstCollectible(account: account, title: title, numbers: numbers)
++            |> map { gift in
++                let gift = gift ?? known
++                return (CollectibleSample(title: gift.title, number: gift.number, slug: gift.slug, availability: gift.availability, value: nil, isReal: true), gift)
++            }
++        }
++        |> timeout(8.0, queue: Queue.concurrentDefaultQueue(), alternate: .single((unknown, nil)))
++        return found
++        |> mapToSignal { sample, gift in
++            return self.collectibleValue(account: account, gift: gift, stars: stars)
++            |> map { value in
++                var sample = sample
++                sample.value = value
++                return sample
++            }
++        }
 +    }
 +
 +    /// Gifts made before the real numbers were asked: a number that was never issued, no value.
@@ -5210,20 +5293,28 @@ index 00000000..4d5ede60
 +        let peerId = account.peerId
 +        var steps: Signal<Never, NoError> = .complete()
 +        for item in self.state(peerId: peerId).gifts {
-+            guard let reference = item.gift.reference, case let .unique(gift) = item.gift.gift, gift.valueAmount == nil else {
++            guard let reference = item.gift.reference, case let .unique(gift) = item.gift.gift, gift.valueAmount == nil || gift.title == LocalVisuals.unknownCollectionTitle else {
 +                continue
 +            }
-+            let title = giftCollectionNames[gift.giftId] ?? gift.title
-+            let step = self.loadCollectible(account: account, slug: gift.slug)
-+            |> mapToSignal { real -> Signal<CollectibleSample, NoError> in
++            let names = giftCollectionNames[gift.giftId] != nil ? Signal<[Int64: String], NoError>.single([:]) : LocalVisualsHub.shared.collectionNames()
++            let step = combineLatest(self.loadCollectible(account: account, slug: gift.slug), names, _internal_cachedStarGifts(postbox: account.postbox) |> take(1))
++            |> mapToSignal { real, names, catalog -> Signal<CollectibleSample, NoError> in
++                let stars = catalog?.items.compactMap { item -> Int64? in
++                    if case let .generic(value) = item, value.id == gift.giftId {
++                        return value.price + (value.upgradeStars ?? 0)
++                    }
++                    return nil
++                }.first
 +                if let real {
-+                    return .single(CollectibleSample(title: real.title, number: real.number, slug: real.slug, availability: real.availability, value: real))
++                    return self.collectibleValue(account: account, gift: real, stars: stars)
++                    |> map { CollectibleSample(title: real.title, number: real.number, slug: real.slug, availability: real.availability, value: $0, isReal: true) }
 +                }
-+                return self.collectibleSample(account: account, title: title, total: gift.availability.total)
++                let title = giftCollectionNames[gift.giftId] ?? names[gift.giftId] ?? gift.title
++                return self.collectibleSample(account: account, title: title, total: gift.availability.total, stars: stars)
 +            }
 +            |> deliverOnMainQueue
 +            |> beforeNext { sample in
-+                guard sample.value != nil else {
++                guard sample.value != nil, sample.isReal || gift.valueAmount == nil else {
 +                    return
 +                }
 +                self.update(peerId: peerId) { state in
@@ -5727,7 +5818,7 @@ index 00000000..16e4e120
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..06e8087a
+index 00000000..6786a5bc
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -5737,7 +5828,7 @@ index 00000000..06e8087a
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.6.1"
++    public static let version = "1.6.2"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -5831,10 +5922,10 @@ index 00000000..06e8087a
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift
 new file mode 100644
-index 00000000..6a10aa7d
+index 00000000..773fd0e2
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,94 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5902,7 +5993,7 @@ index 00000000..6a10aa7d
 +        if let title = giftCollectionNames[gift.id] {
 +            return .single(title)
 +        }
-+        return account.network.request(Api.functions.payments.getResaleStarGifts(flags: 0, attributesHash: nil, giftId: gift.id, attributes: nil, offset: "", limit: 1))
++        let market = account.network.request(Api.functions.payments.getResaleStarGifts(flags: 0, attributesHash: nil, giftId: gift.id, attributes: nil, offset: "", limit: 1))
 +        |> map { result -> String? in
 +            switch result {
 +            case let .resaleStarGifts(data):
@@ -5918,6 +6009,15 @@ index 00000000..6a10aa7d
 +            return .single(nil)
 +        }
 +        |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++        // Nothing is on the market in the first days of a collection.
++        return market
++        |> mapToSignal { title -> Signal<String?, NoError> in
++            if let title {
++                return .single(title)
++            }
++            return LocalVisualsHub.shared.collectionNames()
++            |> map { $0[gift.id] }
++        }
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift

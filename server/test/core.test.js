@@ -255,3 +255,9 @@ test('every linked device gets a gift once', async () => {
   assert.equal((await call('/send', { id: 'event-0001', to: 'alice', payload: { grams: 1 } }, friend)).delivered, true)
   assert.equal((await call('/inbox', null, mac)).events.length, 0)
 })
+
+test('names of new collections come without a session, broken ones are dropped', async () => {
+  const ask = async (names) => (await handle(new Request('https://x/names'), () => [], env, now, undefined, names)).json()
+  assert.deepEqual(await ask(async () => ({ '5897607679345427347': 'Creamy Bowl', 1: 'Short', '5897607679345427348': '<b>', '5897607679345427349': 5 })), { names: { '5897607679345427347': 'Creamy Bowl' } })
+  assert.deepEqual(await ask(async () => { throw new Error('down') }), { names: {} })
+})

@@ -2510,6 +2510,19 @@ index 37e7b738..51921084 100644
 +            path: "Sources/")
      ]
  )
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift b/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift
+index 57af6a02..1f3223d4 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift
+@@ -1646,7 +1646,7 @@ public final class ChatInteraction: NSObject {
+                             
+                             let formatted: String
+                             if let amount {
+-                                let totalAmount = "\(Double(formatCurrencyAmount(amount.amount.value, currency: TON))! * Double(comission.decemial / 100.0))".prettyCurrencyNumberUsd
++                                let totalAmount = "\(Double(amount.amount.value) / 1_000_000_000 * Double(comission.decemial / 100.0))".prettyCurrencyNumberUsd
+ 
+                                 switch amount.currency {
+                                 case .ton:
 diff --git a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift b/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
 index 28457194..43783357 100644
 --- a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
@@ -4621,7 +4634,7 @@ index ffa4a21c..58c1fc5d 100644
                  SectionGap().frame(height: 10)
              } else if data.loading == true {
 diff --git a/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
-index e3352448..0d98c7a3 100644
+index e3352448..5c862b4a 100644
 --- a/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
 +++ b/packages/StarsUI/Sources/StarsUI/PeerMediaGiftsLoomLibrary.swift
 @@ -180,6 +180,14 @@ enum PeerMediaGiftsLoomLibrary {
@@ -4639,16 +4652,18 @@ index e3352448..0d98c7a3 100644
          libraries.implementAction("peerMediaGifts.reorderCollections") { args, _ in
              guard let ids = args.first?.asList?.compactMap({ $0.asInt.flatMap(Int32.init(exactly:)) }) else { return }
              session.reorderCollections(order: ids)
-@@ -242,6 +250,8 @@ enum PeerMediaGiftsLoomLibrary {
+@@ -242,6 +250,10 @@ enum PeerMediaGiftsLoomLibrary {
          }
  
          private var state = LiveState()
 +        private var isArranging = false
 +        private var picked = Set<StarGiftReference>()
++        /// The grid keeps a dropped card in its new place until the list changes, so a refused move changes this.
++        private var refusedMoves = 0
          private let collectionsLimit: Int32
          private let collectionGiftsLimit: Int32
  
-@@ -319,6 +329,13 @@ enum PeerMediaGiftsLoomLibrary {
+@@ -319,6 +331,13 @@ enum PeerMediaGiftsLoomLibrary {
                  }
              }
              giftCards.keep(giftKeys)
@@ -4656,13 +4671,13 @@ index e3352448..0d98c7a3 100644
 +                // The mark takes the corner of the pin and the sender.
 +                return zip(gifts, records).map { gift, record in
 +                    guard let reference = gift.reference, case let .record(fields) = record else { return record }
-+                    return .record(fields.merging(["toggle": .bool(picked.contains(reference)), "pinned": .bool(false), "avatar": .string("")]))
++                    return .record(fields.merging(["refusedMoves": .int(refusedMoves), "toggle": .bool(picked.contains(reference)), "pinned": .bool(false), "avatar": .string("")]))
 +                }
 +            }
              return records
          }
  
-@@ -371,6 +388,7 @@ enum PeerMediaGiftsLoomLibrary {
+@@ -371,6 +390,7 @@ enum PeerMediaGiftsLoomLibrary {
                  "collections": .list(collections),
                  "wornGiftId": wornId,
                  "gifts": .list(giftRecords(gifts)),
@@ -4670,13 +4685,18 @@ index e3352448..0d98c7a3 100644
              ]
              onUpdate(.record(updateFields))
          }
-@@ -722,6 +740,23 @@ enum PeerMediaGiftsLoomLibrary {
+@@ -722,6 +742,28 @@ enum PeerMediaGiftsLoomLibrary {
              }
          }
  
 +        func moveGift(from: Int, to: Int) {
 +            guard LocalVisuals.shared.canArrangeGifts(peerId: peerId, accountPeerId: context.peerId), let current = state.allState else { return }
-+            LocalVisuals.shared.moveGift(peerId: peerId, from: from, to: to, selected: picked, current: current)
++            guard LocalVisuals.shared.moveGift(peerId: peerId, from: from, to: to, selected: picked, current: current) else {
++                refusedMoves += 1
++                publish()
++                showModalText(for: self.context.window, text: LocalVisuals.pinnedFirstText(languageCode: appCurrentLanguage.primaryLanguage.languageCode))
++                return
++            }
 +            if current.filteredGifts.indices.contains(from), current.filteredGifts[from].reference.map(picked.contains) == true {
 +                picked.removeAll()
 +                publish()
@@ -4694,7 +4714,7 @@ index e3352448..0d98c7a3 100644
          func reorderCollections(order: [Int32]) {
              _ = collectionsContext.reorderCollections(order: order).start()
          }
-@@ -786,6 +821,21 @@ enum PeerMediaGiftsLoomLibrary {
+@@ -786,6 +828,21 @@ enum PeerMediaGiftsLoomLibrary {
                      }
                  }
  
@@ -4761,6 +4781,23 @@ index 78236c93..9b7e6893 100644
                      items.append(item(id: "craft", title: L.starGift.craftMenuItem, icon: "menu_craft"))
                  }
              }
+diff --git a/packages/StarsUI/Sources/StarsUI/Star_ListScreenLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/Star_ListScreenLoomLibrary.swift
+index 112118d6..1eb1e532 100644
+--- a/packages/StarsUI/Sources/StarsUI/Star_ListScreenLoomLibrary.swift
++++ b/packages/StarsUI/Sources/StarsUI/Star_ListScreenLoomLibrary.swift
+@@ -335,9 +335,10 @@ public enum Star_ListScreenLoomLibrary {
+         if currency == .ton {
+             let formatted = formatCurrencyAmount(balanceRaw, currency: TON)
+             let usdRate = context.appConfiguration.getGeneralValueDouble("ton_usd_rate", orElse: 3)
+-            let value = Double(formatted) ?? 0
++            // Not from the text: it has separators in thousands.
++            let usd = Double(balanceRaw) / 1_000_000_000 * usdRate
+             tonBalance = .string(formatted.prettyCurrencyNumberUsd)
+-            tonBalanceUsd = .string("\(value * usdRate)".prettyCurrencyNumberUsd)
++            tonBalanceUsd = .string(abs(usd) >= 1000 && abs(usd) < 1e15 ? Int64(usd.rounded()).formattedWithSeparator : "\(usd)".prettyCurrencyNumberUsd)
+         } else {
+             tonBalance = .null
+             tonBalanceUsd = .null
 diff --git a/packages/TelegramUtils/Sources/TelegramUtils/System.swift b/packages/TelegramUtils/Sources/TelegramUtils/System.swift
 index 4bf13859..e9272809 100644
 --- a/packages/TelegramUtils/Sources/TelegramUtils/System.swift
