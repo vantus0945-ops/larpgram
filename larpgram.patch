@@ -394,10 +394,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..349a86d0
+index 00000000..5e04bf64
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1404 @@
+@@ -0,0 +1,1473 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -422,11 +422,16 @@ index 00000000..349a86d0
 +    }
 +}
 +
-+private enum LocalVisualsFlag: Equatable {
++private enum LocalVisualsFlag: Hashable {
 +    case enabled
 +    case premium
 +    case verified
 +    case ghost
++    case ghostPart(LocalVisuals.GhostKind)
++    case keepsDeleted
++    case keepsEdited
++    case hidesAds
++    case extra(LocalVisuals.Extra)
 +    case contactsTab
 +    case callsTab
 +    case newsTab
@@ -456,6 +461,7 @@ index 00000000..349a86d0
 +    case undoCopy
 +    case resetRealGifts
 +    case donate
++    case filters
 +    case copyGifts
 +    case scheduled(String)
 +    case clearAll
@@ -701,7 +707,26 @@ index 00000000..349a86d0
 +
 +    add(4, .header("ПРИЗРАК"))
 +    add(4, .toggle(.ghost, "Режим призрака", state.isGhost == true))
-+    add(4, .footer("Прочтение, «печатает», просмотры историй и онлайн не отправляются. Работает и с выключенным визуалом. Это уже не визуал: правила Telegram такое запрещают, за это могут ограничить аккаунт."))
++    if state.isGhost == true {
++        let allows = Set(state.ghostAllows ?? [])
++        for (kind, title) in LocalVisuals.ghostTitles {
++            add(4, .toggle(.ghostPart(kind), title, !allows.contains(kind.rawValue)))
++        }
++    }
++    add(4, .footer(LocalVisuals.ghostFooter))
++
++    add(4, .header("ИСТОРИЯ"))
++    add(4, .toggle(.keepsDeleted, "Сохранять удалённые сообщения", state.keepsDeleted != false))
++    add(4, .toggle(.keepsEdited, "Сохранять историю правок", state.keepsEdited != false))
++    add(4, .toggle(.hidesAds, "Скрыть рекламу в каналах", state.hidesAds == true))
++    add(4, .footer(LocalVisuals.historyFooter))
++
++    add(4, .header("ЧАТЫ"))
++    add(4, .value(.filters, "Фильтр сообщений", state.filterWords.map { "\($0.count)" } ?? "нет"))
++    for extra in LocalVisuals.Extra.available {
++        add(4, .toggle(.extra(extra), extra.title, state.has(extra)))
++    }
++    add(4, .footer(LocalVisuals.extrasFooter))
 +
 +    addTabs()
 +
@@ -881,6 +906,8 @@ index 00000000..349a86d0
 +    let peerId = context.account.peerId
 +    let actionsDisposable = DisposableSet()
 +    let parts = Atomic<Set<LocalVisuals.ProfilePart>>(value: Set(LocalVisuals.ProfilePart.allCases))
++    // Switches that wait for an answer: shown as off, and back on if the owner changes their mind.
++    let leavingPromise = ValuePromise(Set<LocalVisualsFlag>(), ignoreRepeated: true)
 +    let partsPromise = ValuePromise(Set(LocalVisuals.ProfilePart.allCases), ignoreRepeated: true)
 +    let bans = Atomic<LocalVisualsBans>(value: .loading)
 +    let bansPromise = ValuePromise(LocalVisualsBans.loading, ignoreRepeated: true)
@@ -1397,6 +1424,27 @@ index 00000000..349a86d0
 +            })
 +            return
 +        }
++        if !value, flag == .keepsDeleted || flag == .keepsEdited {
++            let isDeleted = flag == .keepsDeleted
++            leavingPromise.set([flag])
++            let alert = textAlertController(context: context, title: isDeleted ? LocalVisuals.forgetDeletedTitle : LocalVisuals.forgetEditedTitle, text: isDeleted ? LocalVisuals.forgetDeletedText : LocalVisuals.forgetEditedText, actions: [
++                TextAlertAction(type: .genericAction, title: "Отмена", action: {
++                    leavingPromise.set([])
++                }),
++                TextAlertAction(type: .destructiveAction, title: "Выключить", action: {
++                    update { state in
++                        if isDeleted {
++                            state.keepsDeleted = false
++                        } else {
++                            state.keepsEdited = false
++                        }
++                    }
++                    leavingPromise.set([])
++                })
++            ], dismissOnOutsideTap: false)
++            presentImpl?(alert)
++            return
++        }
 +        if flag == .callsTab {
 +            let _ = updateCallListSettingsInteractively(accountManager: context.sharedContext.accountManager, { $0.withUpdatedShowTab(value) }).start()
 +            return
@@ -1411,6 +1459,16 @@ index 00000000..349a86d0
 +                state.isVerified = value
 +            case .ghost:
 +                state.isGhost = value
++            case let .ghostPart(kind):
++                state.setGhost(kind, value)
++            case .keepsDeleted:
++                state.keepsDeleted = value
++            case .keepsEdited:
++                state.keepsEdited = value
++            case .hidesAds:
++                state.hidesAds = value
++            case let .extra(extra):
++                state.set(extra, value)
 +            case .contactsTab:
 +                state.showsContactsTab = value
 +            case .newsTab:
@@ -1633,6 +1691,10 @@ index 00000000..349a86d0
 +            } else {
 +                presentLocalVisualsWelcome(context: context)
 +            }
++        case .filters:
++            ask("Фильтр сообщений", subtitle: LocalVisuals.filtersSubtitle, value: state.filterWords?.joined(separator: "\n"), placeholder: "слово", limit: 2000, apply: { text in
++                update { $0.setFilters(text) }
++            })
 +        case .donate:
 +            showSheet("Это настоящая оплата звёздами Telegram. Визуал выключится, иначе он её заблокирует. После оплаты включи его снова.", [
 +                ("Перейти к оплате", false, {
@@ -1746,19 +1808,26 @@ index 00000000..349a86d0
 +    let signal = combineLatest(queue: .mainQueue(),
 +        context.sharedContext.presentationData,
 +        LocalVisuals.shared.signal(peerId: peerId),
-+        partsPromise.get(),
++        combineLatest(partsPromise.get(), leavingPromise.get()),
 +        showsCallsTab,
 +        newsIsAvailable,
 +        bansPromise.get(),
 +        marksPromise.get(),
 +        LocalVisualsHub.shared.linkUpdates
 +    )
-+    |> map { presentationData, state, parts, showsCallsTab, newsIsAvailable, bans, marks, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, state, local, showsCallsTab, newsIsAvailable, bans, marks, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        let title: String
 +        let entries: [LocalVisualsEntry]
 +        switch page {
 +        case .main:
 +            title = "Визуал"
++            var state = state
++            if local.1.contains(.keepsDeleted) {
++                state.keepsDeleted = false
++            }
++            if local.1.contains(.keepsEdited) {
++                state.keepsEdited = false
++            }
 +            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId), otherDevices: LocalVisualsHub.shared.otherDevices(peerId))
 +        case .bans:
 +            title = "Баны"
@@ -1774,7 +1843,7 @@ index 00000000..349a86d0
 +            entries = operationsEntries(state: state)
 +        case let .copy(peer):
 +            title = "Скопировать профиль"
-+            entries = copyEntries(title: peer.compactDisplayTitle, parts: parts)
++            entries = copyEntries(title: peer.compactDisplayTitle, parts: local.0)
 +        }
 +        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
 +        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
@@ -2066,12 +2135,802 @@ index c3f81b5f..30c16c90 100644
          self.managedOperationsDisposable.add(postbox.unsentMessageIdsView().start(next: { [weak pendingMessageManager] view in
              pendingMessageManager?.updatePendingMessageIds(view.ids)
          }))
+diff --git a/submodules/TelegramCore/Sources/Account/AccountManager.swift b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+index 6e92795f..8700c813 100644
+--- a/submodules/TelegramCore/Sources/Account/AccountManager.swift
++++ b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+@@ -152,6 +152,8 @@ private var declaredEncodables: Void = {
+     declareEncodable(SecretChatOutgoingOperation.self, f: { SecretChatOutgoingOperation(decoder: $0) })
+     declareEncodable(SecretFileMediaResource.self, f: { SecretFileMediaResource(decoder: $0) })
+     declareEncodable(CloudChatRemoveMessagesOperation.self, f: { CloudChatRemoveMessagesOperation(decoder: $0) })
++    declareEncodable(LocalDeletedMessageAttribute.self, f: { LocalDeletedMessageAttribute(decoder: $0) })
++    declareEncodable(LocalEditHistoryAttribute.self, f: { LocalEditHistoryAttribute(decoder: $0) })
+     declareEncodable(AutoremoveTimeoutMessageAttribute.self, f: { AutoremoveTimeoutMessageAttribute(decoder: $0) })
+     declareEncodable(AutoclearTimeoutMessageAttribute.self, f: { AutoclearTimeoutMessageAttribute(decoder: $0) })
+     declareEncodable(CloudChatRemoveChatOperation.self, f: { CloudChatRemoveChatOperation(decoder: $0) })
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalExtras.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalExtras.swift
+new file mode 100644
+index 00000000..64f59963
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalExtras.swift
+@@ -0,0 +1,242 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++internal import TelegramApi
++
++// What the client does differently from Telegram on this device; nothing of it is sent.
++
++public extension LocalVisuals {
++    enum Extra: String, CaseIterable {
++        case seconds
++        case hidesSimilar
++        case hidesBlocked
++        case moreStickers
++        case confirmsStickers
++        case confirmsGifs
++        case confirmsVoice
++        case streamer
++
++        public var title: String {
++            switch self {
++            case .seconds:
++                return "Секунды во времени"
++            case .hidesSimilar:
++                return "Скрыть похожие каналы"
++            case .hidesBlocked:
++                return "Скрыть заблокированных в группах"
++            case .moreStickers:
++                return "100 недавних стикеров"
++            case .confirmsStickers:
++                return "Спрашивать перед стикером"
++            case .confirmsGifs:
++                return "Спрашивать перед GIF"
++            case .confirmsVoice:
++                return "Спрашивать перед голосовым"
++            case .streamer:
++                return "Режим стримера"
++            }
++        }
++
++        /// iPhone gives apps no way to leave a recording of the screen.
++        public static var available: [Extra] {
++            #if os(macOS)
++            return self.allCases
++            #else
++            return self.allCases.filter { $0 != .streamer }
++            #endif
++        }
++    }
++
++    static let extrasFooter: String = {
++        #if os(macOS)
++        return "Время и скрытие сообщений обновятся, когда откроешь чат заново. В режиме стримера окна Larpgram не видны на записи и демонстрации экрана."
++        #else
++        return "Время и скрытие сообщений обновятся, когда откроешь чат заново. Голосовое сначала станет черновиком, его можно послушать."
++        #endif
++    }()
++
++    static let filtersSubtitle = "Сообщения с этими словами не будут видны в чатах. Каждое слово с новой строки, можно регулярные выражения. Пусто — фильтров нет."
++
++    func has(_ extra: Extra) -> Bool {
++        return self.extras.with { $0.values.contains(where: { $0.contains(extra) }) }
++    }
++
++    /// True once per tap; the tap repeated by `confirm` goes through.
++    func asksFirst(_ extra: Extra) -> Bool {
++        guard self.has(extra) else {
++            return false
++        }
++        return self.confirmed.swap(nil) != extra
++    }
++
++    func confirm(_ extra: Extra) {
++        let _ = self.confirmed.swap(extra)
++    }
++
++    /// Filtered words, and blocked people where others talk too.
++    func hidesMessage(_ message: Message) -> Bool {
++        guard message.flags.contains(.Incoming) else {
++            return false
++        }
++        if message.id.peerId.namespace != Namespaces.Peer.CloudUser, let author = message.author, self.blockedPeers.with({ $0.contains(author.id.toInt64()) }), self.has(.hidesBlocked) {
++            return true
++        }
++        guard !message.text.isEmpty else {
++            return false
++        }
++        let filters = self.filters.with { $0 }
++        guard !filters.isEmpty else {
++            return false
++        }
++        let range = NSRange(message.text.startIndex..., in: message.text)
++        return filters.contains(where: { $0.value.contains(where: { $0.firstMatch(in: message.text, options: [], range: range) != nil }) })
++    }
++
++    var recentStickersLimit: Int {
++        return self.has(.moreStickers) ? 100 : 20
++    }
++}
++
++public extension LocalVisuals.State {
++    func has(_ extra: LocalVisuals.Extra) -> Bool {
++        return self.extras?.contains(extra.rawValue) == true
++    }
++
++    mutating func set(_ extra: LocalVisuals.Extra, _ value: Bool) {
++        let extras = (self.extras ?? []).filter { $0 != extra.rawValue } + (value ? [extra.rawValue] : [])
++        self.extras = extras.isEmpty ? nil : extras
++    }
++
++    mutating func setFilters(_ text: String) {
++        var seen = Set<String>()
++        let words = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && seen.insert($0).inserted }
++        self.filterWords = words.isEmpty ? nil : Array(words.prefix(100))
++    }
++}
++
++extension LocalVisuals {
++    static func expressions(_ words: [String]) -> [NSRegularExpression] {
++        return words.compactMap { word in
++            return (try? NSRegularExpression(pattern: word, options: [.caseInsensitive])) ?? (try? NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: word), options: [.caseInsensitive]))
++        }
++    }
++
++    func blockedChanged(_ peerId: PeerId, isBlocked: Bool) {
++        let _ = self.blockedPeers.modify { current in
++            return isBlocked ? current.union([peerId.toInt64()]) : current.subtracting([peerId.toInt64()])
++        }
++    }
++
++    func managedBlockedPeers(account: Account) -> Signal<Never, NoError> {
++        func page(offset: Int32) -> Signal<Never, NoError> {
++            return account.network.request(Api.functions.contacts.getBlocked(flags: 0, offset: offset, limit: 100))
++            |> map(Optional.init)
++            |> `catch` { _ -> Signal<Api.contacts.Blocked?, NoError> in
++                return .single(nil)
++            }
++            |> mapToSignal { result -> Signal<Never, NoError> in
++                let blocked: [Api.PeerBlocked]
++                let total: Int32
++                switch result {
++                case nil:
++                    return .complete()
++                case let .blocked(data):
++                    blocked = data.blocked
++                    total = Int32(data.blocked.count)
++                case let .blockedSlice(data):
++                    blocked = data.blocked
++                    total = data.count
++                }
++                for item in blocked {
++                    if case let .peerBlocked(data) = item {
++                        self.blockedChanged(data.peerId.peerId, isBlocked: true)
++                    }
++                }
++                let next = offset + Int32(blocked.count)
++                guard !blocked.isEmpty, next < total, next < 1000 else {
++                    return .complete()
++                }
++                return page(offset: next)
++            }
++        }
++        return self.signal(peerId: account.peerId)
++        |> map { $0.has(.hidesBlocked) }
++        |> distinctUntilChanged
++        |> map { isOn -> Signal<Never, NoError> in
++            return isOn ? page(offset: 0) : .complete()
++        }
++        |> switchToLatest
++    }
++}
++
++// MARK: - Details
++
++public extension LocalVisuals {
++    static func peerIdText(_ peerId: PeerId) -> String {
++        let id = peerId.id._internalGetInt64Value()
++        switch peerId.namespace {
++        case Namespaces.Peer.CloudChannel:
++            return "-100\(id)"
++        case Namespaces.Peer.CloudGroup:
++            return "-\(id)"
++        default:
++            return "\(id)"
++        }
++    }
++
++    static func detailsTitle(languageCode: String) -> String {
++        return languageCode.hasPrefix("ru") ? "Детали" : "Details"
++    }
++
++    static func details(_ message: Message, languageCode: String) -> String {
++        let isRussian = languageCode.hasPrefix("ru")
++        func title(_ russian: String, _ english: String) -> String {
++            return isRussian ? russian : english
++        }
++        let formatter = DateFormatter()
++        formatter.dateFormat = "dd.MM.yyyy HH:mm:ss"
++        func date(_ value: Int32) -> String {
++            return formatter.string(from: Date(timeIntervalSince1970: Double(value)))
++        }
++        var lines = ["\(title("ID сообщения", "Message ID")): \(message.id.id)"]
++        lines.append("\(title("ID чата", "Chat ID")): \(self.peerIdText(message.id.peerId))")
++        if let author = message.author {
++            lines.append("\(title("ID автора", "Author ID")): \(self.peerIdText(author.id))")
++        }
++        lines.append("\(title("Отправлено", "Sent")): \(date(message.timestamp))")
++        for attribute in message.attributes {
++            if let attribute = attribute as? EditedMessageAttribute, !attribute.isHidden {
++                lines.append("\(title("Изменено", "Edited")): \(date(attribute.date))")
++            } else if let attribute = attribute as? LocalDeletedMessageAttribute {
++                lines.append("\(title("Удалено", "Deleted")): \(date(attribute.date))")
++            } else if let attribute = attribute as? ViewCountMessageAttribute {
++                lines.append("\(title("Просмотры", "Views")): \(attribute.count)")
++            } else if let attribute = attribute as? ForwardCountMessageAttribute {
++                lines.append("\(title("Пересылки", "Forwards")): \(attribute.count)")
++            }
++        }
++        if let forwardInfo = message.forwardInfo {
++            lines.append("\(title("Оригинал от", "Original from")): \(date(forwardInfo.date))")
++            if let source = forwardInfo.source ?? forwardInfo.author {
++                lines.append("\(title("ID источника", "Source ID")): \(self.peerIdText(source.id))")
++            }
++        }
++        for media in message.media {
++            if let file = media as? TelegramMediaFile {
++                if let name = file.fileName {
++                    lines.append("\(title("Файл", "File")): \(name)")
++                }
++                lines.append("\(title("Тип", "Type")): \(file.mimeType)")
++                if let size = file.size {
++                    lines.append("\(title("Размер", "Size")): \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))")
++                }
++                if let dimensions = file.dimensions {
++                    lines.append("\(title("Разрешение", "Resolution")): \(dimensions.width)×\(dimensions.height)")
++                }
++            } else if let image = media as? TelegramMediaImage, let largest = largestImageRepresentation(image.representations) {
++                lines.append("\(title("Разрешение", "Resolution")): \(largest.dimensions.width)×\(largest.dimensions.height)")
++            }
++        }
++        return lines.joined(separator: "\n")
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalHistory.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalHistory.swift
+new file mode 100644
+index 00000000..709abf6c
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalHistory.swift
+@@ -0,0 +1,212 @@
++import Foundation
++import Postbox
++
++// Messages deleted by others and the earlier texts of edited ones, kept on this device only.
++
++/// The server no longer has the message; it stays here until its owner deletes it.
++public final class LocalDeletedMessageAttribute: MessageAttribute {
++    public let date: Int32
++
++    public init(date: Int32) {
++        self.date = date
++    }
++
++    public init(decoder: PostboxDecoder) {
++        self.date = decoder.decodeInt32ForKey("d", orElse: 0)
++    }
++
++    public func encode(_ encoder: PostboxEncoder) {
++        encoder.encodeInt32(self.date, forKey: "d")
++    }
++}
++
++/// What the message said before its edits, the oldest first.
++public final class LocalEditHistoryAttribute: MessageAttribute {
++    public struct Version: Codable, Equatable {
++        public var date: Int32
++        public var text: String
++
++        public init(date: Int32, text: String) {
++            self.date = date
++            self.text = text
++        }
++    }
++
++    static let limit = 30
++
++    public let versions: [Version]
++
++    public init(versions: [Version]) {
++        self.versions = versions
++    }
++
++    public init(decoder: PostboxDecoder) {
++        self.versions = decoder.decodeDataForKey("v").flatMap { try? JSONDecoder().decode([Version].self, from: $0) } ?? []
++    }
++
++    public func encode(_ encoder: PostboxEncoder) {
++        encoder.encodeData((try? JSONEncoder().encode(self.versions)) ?? Data(), forKey: "v")
++    }
++}
++
++public extension Message {
++    var isLocallyKept: Bool {
++        return self.attributes.contains(where: { $0 is LocalDeletedMessageAttribute })
++    }
++
++    var localEditHistory: [LocalEditHistoryAttribute.Version] {
++        return (self.attributes.first(where: { $0 is LocalEditHistoryAttribute }) as? LocalEditHistoryAttribute)?.versions ?? []
++    }
++}
++
++enum LocalHistory {
++    /// Marks what stays and returns its ids; the rest is deleted as Telegram does it. The own messages go, as they are
++    /// mostly deleted by the owner from another device, and so does all that was sent to disappear.
++    static func keepDeleted(transaction: Transaction, ids: [MessageId], channelPts: Int32? = nil) -> Set<MessageId> {
++        guard LocalVisuals.shared.keepsDeletedMessages else {
++            return Set()
++        }
++        var result = Set<MessageId>()
++        for id in ids {
++            guard id.namespace == Namespaces.Message.Cloud, id.peerId.namespace != Namespaces.Peer.SecretChat, let message = transaction.getMessage(id), self.isKeepable(message) else {
++                continue
++            }
++            result.insert(id)
++            if message.isLocallyKept && channelPts == nil {
++                continue
++            }
++            transaction.updateMessage(id, update: { current in
++                var attributes = current.attributes
++                if !current.isLocallyKept {
++                    attributes.append(LocalDeletedMessageAttribute(date: Int32(Date().timeIntervalSince1970)))
++                }
++                if let channelPts {
++                    attributes.removeAll(where: { $0 is ChannelMessageStateVersionAttribute })
++                    attributes.append(ChannelMessageStateVersionAttribute(pts: channelPts))
++                }
++                var tags = current.tags
++                tags.remove(.pinned)
++                return .update(self.stored(current, tags: tags, attributes: attributes))
++            })
++        }
++        if !result.isEmpty {
++            LocalKeptMedia.shared.pipe.putNext(Array(result))
++        }
++        return result
++    }
++
++    private static func stored(_ message: Message, tags: MessageTags, attributes: [MessageAttribute]) -> StoreMessage {
++        let forwardInfo = message.forwardInfo.map { info in
++            return StoreMessageForwardInfo(authorId: info.author?.id, sourceId: info.source?.id, sourceMessageId: info.sourceMessageId, date: info.date, authorSignature: info.authorSignature, psaType: info.psaType, flags: info.flags)
++        }
++        return StoreMessage(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: StoreMessageFlags(message.flags), tags: tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: forwardInfo, authorId: message.author?.id, text: message.text, attributes: attributes, media: message.media)
++    }
++
++    /// Removes what was kept in one chat.
++    static func forget(transaction: Transaction, mediaBox: MediaBox, peerId: PeerId, deleted: Bool, edited: Bool) {
++        var deletedIds: [MessageId] = []
++        var editedIds: [MessageId] = []
++        transaction.scanMessageAttributes(peerId: peerId, namespace: Namespaces.Message.Cloud, limit: Int.max, { id, attributes in
++            if deleted && attributes.contains(where: { $0 is LocalDeletedMessageAttribute }) {
++                deletedIds.append(id)
++            } else if edited && attributes.contains(where: { $0 is LocalEditHistoryAttribute }) {
++                editedIds.append(id)
++            }
++            return true
++        })
++        if !deletedIds.isEmpty {
++            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: deletedIds)
++        }
++        for id in editedIds {
++            transaction.updateMessage(id, update: { current in
++                return .update(self.stored(current, tags: current.tags, attributes: current.attributes.filter { !($0 is LocalEditHistoryAttribute) }))
++            })
++        }
++    }
++
++    private static func isKeepable(_ message: Message) -> Bool {
++        guard message.flags.contains(.Incoming) else {
++            return false
++        }
++        if message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) {
++            return false
++        }
++        return !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute })
++    }
++
++    /// The marks of the stored message on the one that replaces it, with the replaced text when it changed.
++    static func carry(previous: Message, updated: StoreMessage) -> StoreMessage {
++        guard LocalVisuals.shared.keepsEditedMessages else {
++            return updated
++        }
++        var versions = previous.localEditHistory
++        if !previous.text.isEmpty, previous.text != updated.text, !previous.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }) {
++            let date = (previous.attributes.first(where: { $0 is EditedMessageAttribute }) as? EditedMessageAttribute)?.date ?? previous.timestamp
++            versions.append(LocalEditHistoryAttribute.Version(date: date, text: previous.text))
++        }
++        guard !versions.isEmpty else {
++            return updated
++        }
++        var attributes = updated.attributes.filter { !($0 is LocalEditHistoryAttribute) }
++        attributes.append(LocalEditHistoryAttribute(versions: Array(versions.suffix(LocalEditHistoryAttribute.limit))))
++        return updated.withUpdatedAttributes(attributes)
++    }
++}
++
++public extension LocalVisuals {
++    /// Removes kept messages from this device; the server does not have them.
++    func removeKeptMessages(account: Account, ids: [MessageId]) {
++        let mediaBox = account.postbox.mediaBox
++        let _ = account.postbox.transaction { transaction -> Void in
++            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids.filter { transaction.getMessage($0)?.isLocallyKept == true })
++        }.start()
++    }
++
++    static func editHistoryTitle(languageCode: String) -> String {
++        return languageCode.hasPrefix("ru") ? "История правок" : "Edit History"
++    }
++
++    static func removeKeptTitle(languageCode: String) -> String {
++        return languageCode.hasPrefix("ru") ? "Убрать с устройства" : "Remove from Device"
++    }
++
++    /// The newest versions that fit into an alert.
++    static func editHistoryText(_ versions: [LocalEditHistoryAttribute.Version]) -> String {
++        let formatter = DateFormatter()
++        formatter.dateFormat = "d.MM HH:mm:ss"
++        return versions.suffix(8).reversed().map { version in
++            let text = version.text.count > 300 ? String(version.text.prefix(300)) + "…" : version.text
++            return "\(formatter.string(from: Date(timeIntervalSince1970: Double(version.date))))\n\(text)"
++        }.joined(separator: "\n\n")
++    }
++}
++
++// MARK: - The menu, the same on both platforms
++
++public extension LocalVisuals {
++    static let ghostTitles: [(GhostKind, String)] = [
++        (.read, "Не читать сообщения"),
++        (.stories, "Не отмечать истории"),
++        (.typing, "Не показывать «печатает»"),
++        (.online, "Не показывать онлайн")
++    ]
++
++    static let ghostFooter = "Прочтение, «печатает», просмотры историй и онлайн не отправляются. Работает и с выключенным визуалом. Это уже не визуал: правила Telegram такое запрещают, за это могут ограничить аккаунт."
++
++    static let forgetDeletedTitle = "Не сохранять удалённые?"
++    static let forgetDeletedText = "Уже сохранённые удалённые сообщения сотрутся на этом и на привязанных устройствах вместе с файлами. Вернуть их нельзя."
++    static let forgetEditedTitle = "Не сохранять правки?"
++    static let forgetEditedText = "Прошлые версии сообщений сотрутся на этом и на привязанных устройствах. Вернуть их нельзя. Вместо карандашика снова будет надпись Telegram."
++
++    static let historyFooter = "Остаётся то, что успело прийти на это устройство, вместе с голосовыми, кружками и фото. Голосовые и кружки из личных чатов и групп для этого скачиваются сразу. Свои сообщения, секретные чаты и сообщения с таймером удаляются как обычно. Корзинка у времени — сообщение удалили, карандашик — изменили; нажми на него, чтобы увидеть прошлые версии. Если выключить, сохранённое сотрётся. Скрывать рекламу правила Telegram запрещают, за это могут ограничить аккаунт."
++}
++
++public extension LocalVisuals.State {
++    mutating func setGhost(_ kind: LocalVisuals.GhostKind, _ value: Bool) {
++        var allows = (self.ghostAllows ?? []).filter { $0 != kind.rawValue }
++        if !value {
++            allows.append(kind.rawValue)
++        }
++        self.ghostAllows = allows.isEmpty ? nil : allows
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalKeptMedia.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalKeptMedia.swift
+new file mode 100644
+index 00000000..0743dde1
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalKeptMedia.swift
+@@ -0,0 +1,259 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++// The files of what others delete. Voice and round video messages are downloaded when they come, as after the deletion
++// it may be too late; files of deleted messages are also copied out of the cache, which Telegram cleans.
++
++private struct KeptFile: Codable {
++    var peerId: Int64
++    var messageId: Int32
++    var resource: String
++    var file: String
++
++    var id: MessageId {
++        return MessageId(peerId: PeerId(self.peerId), namespace: Namespaces.Message.Cloud, id: self.messageId)
++    }
++}
++
++final class LocalKeptMedia {
++    static let shared = LocalKeptMedia()
++
++    /// Messages to look at again, from inside the transactions that wrote them.
++    let pipe = ValuePipe<[MessageId]>()
++
++    private let queue = Queue(name: "LocalKeptMedia", qos: .utility)
++    private static let maximumOnArrival: Int64 = 30 * 1024 * 1024
++    private static let maximumDeleted: Int64 = 100 * 1024 * 1024
++
++    static func isTemporary(_ attributes: [MessageAttribute]) -> Bool {
++        return attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute })
++    }
++
++    func arrived(transaction: Transaction, messages: [StoreMessage]) {
++        guard LocalVisuals.shared.keepsDeletedMessages else {
++            return
++        }
++        let ids = messages.compactMap { message -> MessageId? in
++            guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud, id.peerId.namespace != Namespaces.Peer.SecretChat, message.flags.contains(.Incoming), !LocalKeptMedia.isTemporary(message.attributes) else {
++                return nil
++            }
++            guard message.media.contains(where: { ($0 as? TelegramMediaFile).map { $0.isVoice || $0.isInstantVideo } == true }) else {
++                return nil
++            }
++            if let channel = transaction.getPeer(id.peerId) as? TelegramChannel, case .broadcast = channel.info {
++                return nil
++            }
++            return id
++        }
++        if !ids.isEmpty {
++            self.pipe.putNext(ids)
++        }
++    }
++
++    private struct Item {
++        var id: MessageId
++        var resource: MediaResource
++        var reference: MediaResourceReference
++        var type: MediaResourceUserContentType
++        var isKept: Bool
++    }
++
++    private static func items(_ message: Message) -> [Item] {
++        var result: [Item] = []
++        for media in message.media {
++            if let file = media as? TelegramMediaFile {
++                guard message.isLocallyKept || file.isVoice || file.isInstantVideo, (file.size ?? 0) <= (message.isLocallyKept ? self.maximumDeleted : self.maximumOnArrival) else {
++                    continue
++                }
++                result.append(Item(id: message.id, resource: file.resource, reference: FileMediaReference.message(message: MessageReference(message), media: file).resourceReference(file.resource), type: MediaResourceUserContentType(file: file), isKept: message.isLocallyKept))
++            } else if let image = media as? TelegramMediaImage, message.isLocallyKept, let largest = largestImageRepresentation(image.representations) {
++                result.append(Item(id: message.id, resource: largest.resource, reference: ImageMediaReference.message(message: MessageReference(message), media: image).resourceReference(largest.resource), type: .image, isKept: true))
++            }
++        }
++        return result
++    }
++
++    private func load(account: Account, item: Item) -> Signal<Never, NoError> {
++        let mediaBox = account.postbox.mediaBox
++        return Signal<String, NoError> { subscriber in
++            let fetch = fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(item.id.peerId), userContentType: item.type, reference: item.reference).start()
++            let data = (mediaBox.resourceData(item.resource)
++            |> filter { $0.complete }
++            |> take(1)).start(next: { data in
++                subscriber.putNext(data.storagePath)
++                subscriber.putCompletion()
++            })
++            return ActionDisposable {
++                fetch.dispose()
++                data.dispose()
++            }
++        }
++        |> timeout(180.0, queue: self.queue, alternate: .complete())
++        |> deliverOn(self.queue)
++        |> beforeNext { path in
++            if item.isKept {
++                self.copy(account: account, item: item, path: path)
++            }
++        }
++        |> ignoreValues
++    }
++
++    /// The cache may be encrypted, and its files are only read from inside it; a copy stays as it was there.
++    private static func putBack(_ mediaBox: MediaBox, id: MediaResourceId, path: String) {
++        let staged = mediaBox.basePath + "/larpgram-" + UUID().uuidString
++        let plain = NSTemporaryDirectory() + UUID().uuidString
++        defer {
++            try? FileManager.default.removeItem(atPath: staged)
++            try? FileManager.default.removeItem(atPath: plain)
++        }
++        guard (try? FileManager.default.copyItem(atPath: path, toPath: staged)) != nil, MediaBoxContent.export(path: staged, to: plain) else {
++            return
++        }
++        let _ = mediaBox.copyResourceData(id, fromTempPath: plain, synchronous: true)
++    }
++
++    // MARK: Copies, on the queue
++
++    private func folder(_ account: Account) -> String {
++        return account.basePath + "/larpgram-kept"
++    }
++
++    private func readIndex(_ account: Account) -> [KeptFile] {
++        guard let data = try? Data(contentsOf: URL(fileURLWithPath: self.folder(account) + "/index.json")) else {
++            return []
++        }
++        return (try? JSONDecoder().decode([KeptFile].self, from: data)) ?? []
++    }
++
++    private func writeIndex(_ account: Account, _ files: [KeptFile]) {
++        if let data = try? JSONEncoder().encode(files) {
++            try? data.write(to: URL(fileURLWithPath: self.folder(account) + "/index.json"), options: .atomic)
++        }
++    }
++
++    private func copy(account: Account, item: Item, path: String) {
++        var files = self.readIndex(account)
++        let resource = item.resource.id.stringRepresentation
++        guard !files.contains(where: { $0.resource == resource && $0.id == item.id }) else {
++            return
++        }
++        let folder = self.folder(account)
++        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
++        let name = UUID().uuidString
++        guard (try? FileManager.default.copyItem(atPath: path, toPath: folder + "/" + name)) != nil else {
++            return
++        }
++        files.append(KeptFile(peerId: item.id.peerId.toInt64(), messageId: item.id.id, resource: resource, file: name))
++        self.writeIndex(account, files)
++    }
++
++    /// Puts back what the cache lost and drops copies of messages that are gone.
++    private func restore(account: Account) -> Signal<Never, NoError> {
++        return deferred { () -> Signal<Never, NoError> in
++            let ids = Set(self.readIndex(account).map(\.id))
++            guard !ids.isEmpty else {
++                return .complete()
++            }
++            return account.postbox.transaction { transaction -> Set<MessageId> in
++                return ids.filter { transaction.getMessage($0)?.isLocallyKept == true }
++            }
++            |> deliverOn(self.queue)
++            |> beforeNext { existing in
++                let folder = self.folder(account)
++                let mediaBox = account.postbox.mediaBox
++                // Copies made since the ids were read stay.
++                let files = self.readIndex(account).filter { file in
++                    let path = folder + "/" + file.file
++                    if ids.contains(file.id) && !existing.contains(file.id) {
++                        try? FileManager.default.removeItem(atPath: path)
++                        return false
++                    }
++                    let resourceId = MediaResourceId(file.resource)
++                    if mediaBox.completedResourceStoragePath(id: resourceId) == nil {
++                        LocalKeptMedia.putBack(mediaBox, id: resourceId, path: path)
++                    }
++                    return true
++                }
++                self.writeIndex(account, files)
++            }
++            |> ignoreValues
++        }
++        |> runOn(self.queue)
++    }
++
++    // MARK: Switched off
++
++    private struct Forgotten: Codable, Equatable {
++        var deleted: Bool
++        var edited: Bool
++    }
++
++    /// Once the owner stops keeping something, what was kept goes too. A finished pass is remembered, as it reads all
++    /// the messages of the device.
++    private func managedForgetting(account: Account) -> Signal<Never, NoError> {
++        let path = self.folder(account) + "/forgotten.json"
++        let postbox = account.postbox
++        return LocalVisuals.shared.signal(peerId: account.peerId)
++        |> map { Forgotten(deleted: $0.keepsDeleted == false, edited: $0.keepsEdited == false) }
++        |> distinctUntilChanged
++        |> deliverOn(self.queue)
++        |> map { wanted -> Signal<Never, NoError> in
++            let done = (try? Data(contentsOf: URL(fileURLWithPath: path))).flatMap { try? JSONDecoder().decode(Forgotten.self, from: $0) } ?? Forgotten(deleted: false, edited: false)
++            let finish = Signal<Never, NoError> { subscriber in
++                try? FileManager.default.createDirectory(atPath: self.folder(account), withIntermediateDirectories: true)
++                if let data = try? JSONEncoder().encode(wanted) {
++                    try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
++                }
++                subscriber.putCompletion()
++                return EmptyDisposable
++            }
++            |> runOn(self.queue)
++            let deleted = wanted.deleted && !done.deleted
++            let edited = wanted.edited && !done.edited
++            guard deleted || edited else {
++                return wanted == done ? .complete() : finish
++            }
++            return postbox.transaction { transaction -> [PeerId] in
++                return transaction.chatListGetAllPeerIds()
++            }
++            |> mapToSignal { peerIds -> Signal<Never, NoError> in
++                // A chat at a time, so that the app goes on working.
++                var steps: Signal<Never, NoError> = .complete()
++                for peerId in Set(peerIds) where peerId.namespace != Namespaces.Peer.SecretChat {
++                    steps = steps |> then(postbox.transaction { transaction -> Void in
++                        LocalHistory.forget(transaction: transaction, mediaBox: postbox.mediaBox, peerId: peerId, deleted: deleted, edited: edited)
++                    }
++                    |> ignoreValues)
++                }
++                return steps |> then(self.restore(account: account)) |> then(finish)
++            }
++        }
++        |> switchToLatest
++    }
++
++    func managed(account: Account) -> Signal<Never, NoError> {
++        // Side by side: a file that no longer downloads must not hold the others.
++        let loads = Signal<Never, NoError> { _ in
++            let running = DisposableSet()
++            running.add(self.pipe.signal().start(next: { ids in
++                let disposable = MetaDisposable()
++                running.add(disposable)
++                disposable.set((account.postbox.transaction { transaction -> [Item] in
++                    return ids.compactMap(transaction.getMessage).flatMap(LocalKeptMedia.items)
++                }
++                |> mapToSignal { items -> Signal<Never, NoError> in
++                    return combineLatest(items.map { self.load(account: account, item: $0) }) |> ignoreValues
++                }).start(completed: { [weak disposable] in
++                    if let disposable {
++                        running.remove(disposable)
++                    }
++                }))
++            }))
++            return running
++        }
++        let restores = (self.restore(account: account) |> then(.complete() |> suspendAwareDelay(6.0 * 60.0 * 60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
++        return combineLatest([loads, restores, self.managedForgetting(account: account)])
++        |> ignoreValues
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalMarks.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalMarks.swift
+new file mode 100644
+index 00000000..f3fbc545
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalMarks.swift
+@@ -0,0 +1,40 @@
++import Foundation
++import CoreText
++
++// A bin next to the time of a deleted message and a pencil next to that of an edited one. They are glyphs of a font of
++// two characters (tools/marks_font.py), so they take the size and the color of the time and are laid out with it.
++
++public extension LocalVisuals {
++    static let deletedSign = "\u{E0D1}"
++    static let editedSign = "\u{E0D2}"
++
++    private static let signsDescriptor: CTFontDescriptor? = {
++        return Data(base64Encoded: LocalVisuals.signsFont).flatMap { CTFontManagerCreateFontDescriptorFromData($0 as CFData) }
++    }()
++
++    /// Gives the signs in the text their font. Everything else stays.
++    static func withSigns(_ string: NSAttributedString) -> NSAttributedString {
++        guard string.string.contains(self.deletedSign) || string.string.contains(self.editedSign), let descriptor = self.signsDescriptor else {
++            return string
++        }
++        // The name of the attribute is the same in UIKit and AppKit.
++        let key = NSAttributedString.Key("NSFont")
++        let result = NSMutableAttributedString(attributedString: string)
++        let text = string.string as NSString
++        for index in 0 ..< text.length where text.character(at: index) == 0xE0D1 || text.character(at: index) == 0xE0D2 {
++            var size: CGFloat = 11.0
++            if let font = string.attribute(key, at: index, effectiveRange: nil) {
++                size = CTFontGetSize(font as! CTFont)
++            }
++            result.addAttribute(key, value: CTFontCreateWithFontDescriptor(descriptor, size, nil), range: NSRange(location: index, length: 1))
++        }
++        return result
++    }
++
++    /// Edited messages have a pencil and the time they were sent at, instead of the words of Telegram.
++    var showsEditedSign: Bool {
++        return self.keepsEditedMessages
++    }
++
++    private static let signsFont = "AAEAAAAKAIAAAwAgT1MvMiZyNVAAAAEoAAAAYGNtYXAADOElAAABlAAAADRnbHlmB0Sr+wAAAdAAAA0KaGVhZDCCWVEAAACsAAAANmhoZWEGbwH2AAAA5AAAACRobXR4B1gAQAAAAYgAAAAMbG9jYQY1BoUAAAHIAAAACG1heHAANgUWAAABCAAAACBuYW1lMRR14wAADtwAAAC0cG9zdAADAAAAAA+QAAAAIAABAAAAAQAAXnk2YV8PPPUAAQPoAAAAAOdYitwAAAAA51iK3AAT/8UCqQL0AAAAAwACAAAAAAAAAAEAAAO4/w8AAALQABMAEwKiAAEAAAAAAAAAAAAAAAAAAAADAAEAAAADBRQAMgAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwJzAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAPz8/PwAA4NHg0gO4/w8AAAO4APEAAAAAAAAAAAAAAAAAAAAgAAAB9AAAApQAEwLQAC0AAAACAAAAAwAAABQAAwABAAAAFAAEACAAAAAEAAQAAQAA4NL//wAA4NH//x8wAAEAAAAAAAAAAAY1BoUAMgAT/8UCgQL0ABkAMwBNAGcAgQCbALUAzwDpAQMBHQE3AVEBawGFAZ8BuQHTAe0CBwIhAjsCVQJvAokCowK9AtcC8QMLAyUDPwNZA3MDjQOnA8ED2wP1BA8EKQRDBF0EdwSRBKsExQTfBPkFEwAAEy8FPwUhHwUPBSUPBS8FPwYfBRUPBCMvBDU/BTMfBBUPBS8FPwYfBQ8FLwU/BjMfBBUPBCMvBT8GHwQVDwQjLwU/BTMfBQ8FLwU/Bh8FDwUjLwQ1PwUzHwQVDwUvBT8GHwUPBSMvBDU/BTMfBBUPBS8FNT8FHwUPBSMvBT8FMx8FDwUjLwU/BR8FFQ8FLwU1PwQzHwUVDwQjLwU/BR8GDwUvBTU/BDMfBRUPBCMvBT8FHwYPBS8FPwUzHwUPBSMvBDU/BB8GDwUjLwQ1PwQzHwYPBS8FPwUfBg8FLwU1PwQzHwUVDwQjLwQ1PwUfBg8FLwUhPwUfBRMVDwQvBRc1PwQfBhUPBCMvBBU1PwUfBg8FLwQXJzU/BDMfBQ8FIy8DFycnPwUfBg8FLwMXJyc1PwUfBg8FLwIXLwI1PwQzHwUVDwQjJycXLwM/BR8GDwUnJxcvBD8EMx8GDwUnFy8ENT8EMx8FFQ8EJxcvBT8FHwYPBTMvBT8FMx8FDwUzLwU/Bh8FDwU3By8ENT8FMx8EFQ8ENwcvBT8GMx8EDwQ3BwcvBT8GHwUPAzcHByMvBDU/BTMfBBUPAjcPAi8FPwYfBRUHBzcPAy8FPwYfBQcHNw8DIy8FPwUzHwQVBzcPBC8FPwYfBRU1DwQjLwQ1PwYfBBU3DwUvBDUTPwUfBQU/BR8FEw8FLwUTPwUfBREPBS8FEz8FHwUDDwUvBTIIBwcFAwEBAwUHBwgCMAgIBgUDAQEDBQYICP6bAgMFBwgICAcGBQIBAwIDBQcICAgHBgUCAQIEBgcICAcIBQQDAgIDBgcICAgHBgQCAQMFBggICAcHBQMBAQMDBQcHCAgIBgUDAQECBAYIBwkHBwUEAgECBAUGBwgICAYGAwIDAwUHCAgIBwYEAgECBAYGBggICAcGBAMCBAQHBwgICAYFAgEBBAUHBwcICAgGBAMBAQQFBQcICAgGBQQBAQMEBwgHCAkHBwUDAgEDBQYFBwkHBwYEAgIEBgcKBwkHBwYEAgIEBgcECAgHBwQEAQIDBQYICwgICAYFAwEBAwUHBwQICAcGBAICBAYHCAwJBwcGBAICBAUHCAMICAYFBAEDBQYHCA8IBwcFBAEBAwQGCAgBCAcHBQMBAQMFBwcINggHBwUDAQEDBQcHCAEICAYEAwEBBAUHBwgPCAcGBQMBBAUGCAgDCAcFBAICBAYHBwkMCAcGBAICBAYHCAgEBwcFAwEBAwUGCAgICwgGBQMCAQQEBwcICAQHBgQCAgQGBwcJBwoHBgQCAgQGBwcJBwUGBQMBAgMFBwcJCAcIBwQDAQEEBQYICAgHBQUEAQEDBAYICAgHBwcFBAEBAgUGCAgIBwcEBAIDBAYHCAgIBgYGBAIBAgQGBwgICAcFAwMCAwYGCAgIBwYFBAIBAgQFBwcJBwgGBAIBAQMFBggICAcHBQMDAQEDBQcHCAgIBgUDAQIEBgcICAgHBgMCAgMEBQgHCAgHBgQCAQIFBgcICAgHBQMCAwECBQYHCAgIBwUDAv62AQIFBgcICAgHBQMCHAMFBgcICAgGBgMCAQIEBgcICAgHBQQCAgIEBgcICAgHBgMCAQMFBwgICAcGBQMEAQIDBQcHCAgIBgUDAgICBAYHCAgIBwYEBgIBAgQGBwgICAcFBAIDAQEDBQYHCAgIBgUIBAEBAwUGCAgIBwcFAwQDAQQFBwgICAcGCgUCAQIDBgcHCAgHBwUGBAICBAYHCAgIBwwGBAIDBAUIBwgIBwUHBQQBAQIFBggICAcOBwUEAQEDBAYICAgHBAcGBQIBAQQFBwgICBAHBgUCAQIDBQcICAgFCAcFBAIDBAYHCAgSCAcFBAIDBAYHCAgDCAcGBQIBAgMFBwgIFAgHBgUCAQIDBQcICAIIBwcFAwEBAwUHBwimCAcHBQMBAQMFBwcIAggIBwUDAgECBQYHCBQICAcFAwIBAgUGBwgDCAgHBgQDAgQFBwgSCAgHBgQDAgQFBwgFCAgIBwUDAgECBQYHEAgICAcFBAEBAgUGBwQHCAgIBgQDAQEEBQcOBwgICAYFAgEBBAUHBQcICAcIBQQDAgQGDAcICAgHBgQCAgQGBQcHCAgHBwYDAgECBQoGBwgICAcFBAEDBAMFBwcICAgGBQMBAQQIBQYICAgHBgUDAQEDAgQFBwgICAcGBAIBAgYEBgcICAgHBgQCAgIDBQYICAgHBwUDAgEEAwUGBwgICAcFAwECAwYHCAgIBwYEAgICBAUHCAgIBwYEAgECAwYGCAgIBwYFAxwCAwUHCAgIBwYFAgH+igECAwUFBgYGBQQCAQwBAgMFBQYGBgUEAgFWAQIEBAYGBgYEBAIBAQIEBAYGBgYEBAIBYgECBAUGBgYFBQMCAQwBAgQFBgYGBQUDAgECQAEDBQcHCAgHBwUDAQEDBQcHCAgHBwUDAR0IBwYFAgECAwUHCAg7CAcGBQIBAgMFBwgIAgcIBQQDAgQGBwgICwgHBgQCAgQGBwcIBQcHBQMBAQMFBwcICAoIBgUDAQEDBQYICAgFBwUEAgECBQYHCAgICAcGAwIDBAYIBwgIBQYEAwIEBgcHCQcHCAYEAgECBAYHCAgIBwQFAwEEBQYICAgHBwYFAwEEBQYICAgHBwMDAgEDBQYHCAgIBgYFAwIBAwUGBwgICAcFAgICBAYHCAgHBwYEBAICBAUHCAgIBwYEAQEBAwUGCAgIBwcFAwMBAQQFBggICAcGBQMBAgQGBwcICAcGBAICAgQGBwcICAcGBAIBAQMFBgcICAgGBgMBAQEDBAYICAgHBwUEAQEDBQcHCAgHBwUDAQEDBQcHCAgHBwUDAQEEBQcHCAgIBgQDAQEBAwYGCAgIBwYFAwEBAgQGBwgIBwcGBAICAgQGBwgIBwcGBAIBAwUGBwgICAYFBAEBAwMFBwcICAgGBQMBAQEEBgcICAgHBQQCAgQEBgcHCAgHBgQCAgIFBwgICAcGBQMBAgMFBgYICAgHBgUDAQIDAwcHCAgIBgUEAQMFBgcHCAgIBgUEAQMFBAcICAgHBgQCAQIEBggHBwkHBwYEAgMEBgUICAcIBgQDAgMGBwgICAgHBgUCAQIEBQcFCAgIBgUDAQEDBQYICggIBwcFAwEBAwUHBwUIBwcGBAICBAYHCAsICAcGBAIDBAUIBwIICAcFAwIBAgUGBwg7CAgHBQMCAQIFBgcICAgHBQMCAQIFBgcI/e4JBwcFBAEBAgUGBwgBCAcHBgQCAQIEBgcIFAgIBwUEAgMEBgcIBAgIBwcEAwEBBAUHBxIICAcHBAMBAQQFBwcECAgIBwUEAgMEBgcPCAgIBwYEAQIEBgcEBwgICAYFAwEBAwQHDQgICAcHBQMBAQMFBgUHCAgIBwYFAgECBAULBwgICAcGBQIBAgMGBAYHBwkHBwYEAgIECgYHBwkHBwYEAgIEAwUGCAcJBwcFAwIBAwcFBgcICAgHBQMCAQMCAwYGCAgIBwcEAwEFBAUHBwgICAYEAwECAQIEBggHCQcHBgMCAwMEBgcICAgHBQQCAQECAwUHCAgIBwYFAgEBAgMFBwgICAcGBQIBAQMFBwcICAgGBQMBAQMFBwcICAgGBQMBAQIFBgcICAgHBQMCAQECBQYHCAgIBwUDAgEBAgQFBwgICAcGBAMDAgMGBwcJBwgGBAIBAgEDBAYICAgHBwUEBQEDBAcHCAgIBgYDAgMBAgMFBwgICAcGBQcDAQIDBQcHCQcIBgUDBAICBAYHBwkHBwYKBAICBAYHBwkHBwYEBgMCAQIFBgcICAgHCwUEAgECBQYHCAgIBwUGBQMBAQMFBwcICAgNBwQDAQEDBQYICAgHBAcGBAIBBAYHCAgIDwcGBAMCBAUHCAgIBAcHBQQBAQMEBwcICBIHBwUEAQEDBAcHCAgECAcGBAMCBAUHCAgUCAcGBAIBAgQGBwcIAQgHBgUCAQEEBQcHCQISCAcGBQIBAgMFBwgIgAYGBQQCAQECAwUFBv6SBgYFBAIBAQIDBQUGAW8GBgQEAgEBAgQEBgb+kgYGBAQCAQECBAQGBgFvBgUFAwIBAQIEBQYG/pIGBQUDAgEBAgQFBgYAAAIANAAMAqkCgQAiADoAADcHByMjJyc1NT8MARcBDwkBPwQzHwoVDwRFBQMDAwECAQI7AgIDAgMDAwQDBAFda/6jBAQDBQQEBAUFBAE+IQcHBwcICAgICAkUCAYFBAIBAwUFIg8CAQIBAwMDBYsEBQUEBAQFAwQEAV1r/qMEAwQDAwMCAwICAgciBQUDAQIEBQYIFAkICAgICAcHBwchAAAAAAAABgBOAAEAAAAAAAEADgAAAAEAAAAAAAIABwAOAAEAAAAAAAYADQAVAAMAAQQJAAEAHAAiAAMAAQQJAAIADgA+AAMAAQQJAAYAGgBMTGFycGdyYW0gTWFya3NSZWd1bGFyTGFycGdyYW1NYXJrcwBMAGEAcgBwAGcAcgBhAG0AIABNAGEAcgBrAHMAUgBlAGcAdQBsAGEAcgBMAGEAcgBwAGcAcgBhAG0ATQBhAHIAawBzAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
++}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..6ca0c115
+index 00000000..5458c1f9
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
-@@ -0,0 +1,1711 @@
+@@ -0,0 +1,1775 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -2084,6 +2943,8 @@ index 00000000..6ca0c115
 +    public struct Gift: Codable, Equatable {
 +        public var gift: ProfileGiftsContext.State.StarGift
 +        public var fromPeerId: Int64?
++        /// Which rules gave the value; nil before it was asked from the market.
++        public var priceVersion: Int32?
 +
 +        public init(gift: ProfileGiftsContext.State.StarGift, fromPeerId: Int64?) {
 +            self.gift = gift
@@ -2197,6 +3058,14 @@ index 00000000..6ca0c115
 +        public var channelSubscribers: Int32?
 +        public var scheduled: [ScheduledGift]?
 +        public var isGhost: Bool?
++        /// What the ghost mode still sends; nil hides everything.
++        public var ghostAllows: [String]?
++        /// nil is on.
++        public var keepsDeleted: Bool?
++        public var keepsEdited: Bool?
++        public var hidesAds: Bool?
++        public var extras: [String]?
++        public var filterWords: [String]?
 +        /// Tabs of the bottom bar; nil follows Telegram, which shows either Contacts or News.
 +        public var showsContactsTab: Bool?
 +        public var showsNewsTab: Bool?
@@ -2253,7 +3122,21 @@ index 00000000..6ca0c115
 +    /// Set by the app: the appearance screen lives in a module that depends on the one with the menu.
 +    public var makeAppearanceScreen: ((Any) -> Any)?
 +
-+    private let ghostIds = Atomic<Set<Int64>>(value: Set())
++    public enum GhostKind: String, CaseIterable {
++        case read
++        case stories
++        case typing
++        case online
++    }
++
++    let extras = Atomic<[Int64: Set<Extra>]>(value: [:])
++    let filters = Atomic<[Int64: [NSRegularExpression]]>(value: [:])
++    let blockedPeers = Atomic<Set<Int64>>(value: Set())
++    let confirmed = Atomic<Extra?>(value: nil)
++    private let ghosts = Atomic<[Int64: Set<GhostKind>]>(value: [:])
++    private let adFreeIds = Atomic<Set<Int64>>(value: Set())
++    private let forgetsDeletedIds = Atomic<Set<Int64>>(value: Set())
++    private let forgetsEditedIds = Atomic<Set<Int64>>(value: Set())
 +
 +    private let lock = NSRecursiveLock()
 +    private var states: [Int64: State] = [:]
@@ -2335,9 +3218,32 @@ index 00000000..6ca0c115
 +        let _ = self.enabledIds.modify { current in
 +            return state.isEnabled ? current.union([id]) : current.subtracting([id])
 +        }
-+        let _ = self.ghostIds.modify { current in
-+            return state.isGhost == true && state.ban == nil ? current.union([id]) : current.subtracting([id])
++        let hidden = state.isGhost == true && state.ban == nil ? Set(GhostKind.allCases).subtracting((state.ghostAllows ?? []).compactMap(GhostKind.init(rawValue:))) : Set()
++        let _ = self.ghosts.modify { current in
++            var current = current
++            current[id] = hidden.isEmpty ? nil : hidden
++            return current
 +        }
++        func mark(_ ids: Atomic<Set<Int64>>, _ value: Bool) {
++            let _ = ids.modify { current in
++                return value ? current.union([id]) : current.subtracting([id])
++            }
++        }
++        let _ = self.extras.modify { current in
++            var current = current
++            let value = Set((state.extras ?? []).compactMap(Extra.init(rawValue:)))
++            current[id] = value.isEmpty ? nil : value
++            return current
++        }
++        let filters = LocalVisuals.expressions(state.filterWords ?? [])
++        let _ = self.filters.modify { current in
++            var current = current
++            current[id] = filters.isEmpty ? nil : filters
++            return current
++        }
++        mark(self.adFreeIds, state.hidesAds == true)
++        mark(self.forgetsDeletedIds, state.keepsDeleted == false)
++        mark(self.forgetsEditedIds, state.keepsEdited == false)
 +        let _ = self.walletIds.modify { current in
 +            return state.isEnabled && state.ton != nil ? current.union([id]) : current.subtracting([id])
 +        }
@@ -2499,8 +3405,16 @@ index 00000000..6ca0c115
 +    }
 +
 +    /// Reads, typing and presence stay on this device.
-+    var isAnyGhost: Bool {
-+        return self.ghostIds.with { !$0.isEmpty }
++    func hides(_ kind: GhostKind) -> Bool {
++        return self.ghosts.with { $0.values.contains(where: { $0.contains(kind) }) }
++    }
++
++    var keepsDeletedMessages: Bool {
++        return self.forgetsDeletedIds.with { $0.isEmpty }
++    }
++
++    var keepsEditedMessages: Bool {
++        return self.forgetsEditedIds.with { $0.isEmpty }
 +    }
 +
 +    func verification(_ peerId: PeerId) -> PeerVerification? {
@@ -3248,24 +4162,33 @@ index 00000000..6ca0c115
 +        "wallet.tonConnectSubmitResponse"
 +    ]
 +
-+    private static let ghostNames: Set<String> = [
-+        "messages.readHistory",
-+        "channels.readHistory",
-+        "messages.readDiscussion",
-+        "messages.readSavedHistory",
-+        "messages.readEncryptedHistory",
-+        "messages.readMessageContents",
-+        "channels.readMessageContents",
-+        "messages.setTyping",
-+        "messages.setEncryptedTyping",
-+        "stories.readStories",
-+        "stories.incrementStoryViews"
++    private static let ghostNames: [String: GhostKind] = [
++        "messages.readHistory": .read,
++        "channels.readHistory": .read,
++        "messages.readDiscussion": .read,
++        "messages.readSavedHistory": .read,
++        "messages.readEncryptedHistory": .read,
++        "messages.readMessageContents": .read,
++        "channels.readMessageContents": .read,
++        "messages.setTyping": .typing,
++        "messages.setEncryptedTyping": .typing,
++        "stories.readStories": .stories,
++        "stories.incrementStoryViews": .stories
++    ]
++
++    private static let adNames: Set<String> = [
++        "messages.getSponsoredMessages",
++        "feed.getSponsoredMessages",
++        "contacts.getSponsoredPeers"
 +    ]
 +
 +    /// The last line of defence: while the screens show visual balances, no request that spends real Stars or Grams,
 +    /// or gives away a real gift, leaves the device, whichever screen it comes from.
 +    func blocksRequest(_ function: FunctionDescription) -> Bool {
-+        if LocalVisuals.ghostNames.contains(function.name), self.ghostIds.with({ !$0.isEmpty }) {
++        if let kind = LocalVisuals.ghostNames[function.name], self.hides(kind) {
++            return true
++        }
++        if LocalVisuals.adNames.contains(function.name), self.adFreeIds.with({ !$0.isEmpty }) {
 +            return true
 +        }
 +        guard self.enabledIds.with({ !$0.isEmpty }) || self.guardedIds.with({ !$0.isEmpty }) else {
@@ -4198,10 +5121,10 @@ index 00000000..35cfcbbc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..84cd54dc
+index 00000000..95e2a283
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,867 @@
+@@ -0,0 +1,871 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -4687,7 +5610,11 @@ index 00000000..84cd54dc
 +        let repairs = Signal<Never, NoError>.complete()
 +        |> delay(5.0, queue: Queue.concurrentDefaultQueue())
 +        |> then(deferred { LocalVisuals.shared.repairCollectibles(account: account) })
-+        let cards = combineLatest([LocalVisuals.shared.managedCards(account: account), repairs])
++        var parts = [LocalVisuals.shared.managedCards(account: account), repairs, LocalVisuals.shared.managedPrices(account: account), LocalVisuals.shared.managedBlockedPeers(account: account), LocalKeptMedia.shared.managed(account: account)]
++        #if os(macOS)
++        parts.append(LocalVisuals.shared.managedStreamer(peerId: account.peerId))
++        #endif
++        let cards = combineLatest(parts)
 +        |> ignoreValues
 +        guard self.isAvailable else {
 +            return cards
@@ -5071,10 +5998,10 @@ index 00000000..84cd54dc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
 new file mode 100644
-index 00000000..911c3235
+index 00000000..496857f1
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,419 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5125,6 +6052,14 @@ index 00000000..911c3235
 +        take(\.stars)
 +        take(\.ton)
 +        takeItems(\.gifts)
++        // Both devices may have changed the same gift, its value for one: it stays once.
++        var seen = Set<String>()
++        state.gifts = state.gifts.filter { item in
++            guard let reference = item.gift.reference, case let .unique(gift) = item.gift.gift else {
++                return true
++            }
++            return seen.insert("\(reference)-\(gift.slug)").inserted
++        }
 +        takeItems(\.operations)
 +        take(\.walletCard)
 +        state.nextGiftId = max(local.nextGiftId, remote.nextGiftId)
@@ -5151,6 +6086,12 @@ index 00000000..911c3235
 +        take(\.channelSubscribers)
 +        take(\.scheduled)
 +        take(\.isGhost)
++        take(\.ghostAllows)
++        take(\.keepsDeleted)
++        take(\.keepsEdited)
++        take(\.hidesAds)
++        take(\.extras)
++        take(\.filterWords)
 +        take(\.showsContactsTab)
 +        take(\.showsNewsTab)
 +        take(\.profileCard)
@@ -6442,6 +7383,296 @@ index 00000000..2992ef9a
 +        return languageCode.hasPrefix("ru") ? "Закреплённые подарки всегда стоят первыми" : "Pinned gifts always come first"
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift
+new file mode 100644
+index 00000000..b396a443
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift
+@@ -0,0 +1,284 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++internal import TelegramApi
++
++// Telegram states one value for a whole collection. Here each visual collectible has its own, from the lots on the
++// market with the same model and backdrop.
++
++/// What the cheapest lots cost, in Stars. nil means that nothing is on sale.
++struct GiftMarketFloors: Equatable {
++    var collection: Double?
++    var model: Double?
++    var backdrop: Double?
++    var both: Double?
++}
++
++enum GiftPrice {
++    static let version: Int32 = 1
++    /// Cents for a Star, when the collection itself gives no rate.
++    static let defaultRate = 1.3
++
++    /// Cents. A single lot may ask for anything, so each step is held near the one before it.
++    static func value(floors: GiftMarketFloors, floorCents: Int64?, slug: String, number: Int32) -> Int64? {
++        guard let collection = floors.collection ?? floors.model ?? floors.backdrop, collection > 0.0 else {
++            return nil
++        }
++        let model = min(floors.model ?? collection, collection * 40.0)
++        let backdrop = min(floors.backdrop ?? collection, collection * 40.0)
++        let single = max(collection, model, backdrop)
++        let stars = min(max(floors.both ?? single, single), single * 3.0)
++        let rate = floorCents.flatMap { floors.collection != nil && $0 > 0 ? Double($0) / collection : nil } ?? self.defaultRate
++        let cents = stars * rate * self.numberFactor(number) * self.spread(slug)
++        guard cents.isFinite, cents >= 1.0, cents < 1e15 else {
++            return nil
++        }
++        return Int64((cents / 100.0).rounded(.up)) * 100
++    }
++
++    static func numberFactor(_ number: Int32) -> Double {
++        switch number {
++        case ...10:
++            return 3.0
++        case ...100:
++            return 1.5
++        case ...999:
++            return 1.1
++        default:
++            return 1.0
++        }
++    }
++
++    /// Up to 8% on top, always the same for the same collectible: twins on the market are not listed at one price.
++    static func spread(_ slug: String) -> Double {
++        var hash: UInt64 = 14695981039346656037
++        for byte in slug.utf8 {
++            hash = (hash ^ UInt64(byte)) &* 1099511628211
++        }
++        return 1.0 + Double(hash % 801) / 10000.0
++    }
++}
++
++extension LocalVisuals {
++    private enum MarketFilter: Hashable {
++        case collection
++        case model(Int64)
++        case backdrop(Int32)
++    }
++
++    /// Answers that many gifts share, kept for an hour, and how long the server asked to wait.
++    private final class MarketCache {
++        static let current = Atomic<MarketCache>(value: MarketCache())
++        static let pausedUntil = Atomic<Double>(value: 0.0)
++
++        let created = CFAbsoluteTimeGetCurrent()
++        struct Key: Hashable {
++            var giftId: Int64
++            var filter: MarketFilter
++        }
++        let floors = Atomic<[Key: Double?]>(value: [:])
++        let floorCents = Atomic<[Int64: Int64]>(value: [:])
++    }
++
++    private enum MarketError: Error {
++        /// No connection, or too many requests: nothing else is asked in this pass.
++        case failed
++    }
++
++    private func marketFloor(account: Account, giftId: Int64, filter: MarketFilter, cache: MarketCache) -> Signal<Double?, MarketError> {
++        let key = MarketCache.Key(giftId: giftId, filter: filter)
++        if let known = cache.floors.with({ $0[key] }) {
++            return .single(known)
++        }
++        var attributes: [Api.StarGiftAttributeId] = []
++        switch filter {
++        case .collection:
++            break
++        case let .model(id):
++            attributes = [.starGiftAttributeIdModel(.init(documentId: id))]
++        case let .backdrop(id):
++            attributes = [.starGiftAttributeIdBackdrop(.init(backdropId: id))]
++        }
++        guard CFAbsoluteTimeGetCurrent() >= MarketCache.pausedUntil.with({ $0 }) else {
++            return .fail(.failed)
++        }
++        // Sorted by price.
++        let flags: Int32 = (1 << 1) | (attributes.isEmpty ? 0 : (1 << 3))
++        return account.network.request(Api.functions.payments.getResaleStarGifts(flags: flags, attributesHash: nil, giftId: giftId, attributes: attributes.isEmpty ? nil : attributes, offset: "", limit: 5), automaticFloodWait: false)
++        |> map(Optional.init)
++        |> `catch` { error -> Signal<Api.payments.ResaleStarGifts?, MarketError> in
++            if error.errorDescription.hasPrefix("FLOOD_WAIT") {
++                let seconds = error.errorDescription.split(separator: "_").last.flatMap { Double($0) } ?? 30.0
++                let _ = MarketCache.pausedUntil.swap(CFAbsoluteTimeGetCurrent() + min(seconds, 3600.0) + 1.0)
++                return .fail(.failed)
++            }
++            // Another refusal is about this gift only.
++            return error.errorCode == 400 ? .single(nil) : .fail(.failed)
++        }
++        |> map { result -> Double? in
++            switch result {
++            case nil:
++                return nil
++            case let .resaleStarGifts(data):
++                return data.gifts.compactMap { item -> Double? in
++                    guard case let .unique(gift) = StarGift(apiStarGift: item) else {
++                        return nil
++                    }
++                    let stars = gift.resellAmounts?.first(where: { $0.currency == .stars })?.amount.value ?? 0
++                    return stars > 0 ? Double(stars) : nil
++                }.min()
++            }
++        }
++        |> beforeNext { value in
++            let _ = cache.floors.modify { current in
++                var current = current
++                current[key] = .some(value)
++                return current
++            }
++        }
++        |> timeout(10.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.failed))
++    }
++
++    private func floorCents(account: Account, gift: StarGift.UniqueGift, cache: MarketCache) -> Signal<Int64?, NoError> {
++        if let known = cache.floorCents.with({ $0[gift.giftId] }) {
++            return .single(known)
++        }
++        return _internal_getUniqueStarGiftValueInfo(account: account, slug: gift.slug)
++        |> take(1)
++        |> map { info -> Int64? in
++            return info?.currency == "USD" ? info?.floorPrice : nil
++        }
++        |> beforeNext { value in
++            if let value {
++                let _ = cache.floorCents.modify { current in
++                    var current = current
++                    current[gift.giftId] = value
++                    return current
++                }
++            }
++        }
++        |> timeout(5.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
++    }
++
++    private func marketValue(account: Account, gift: StarGift.UniqueGift, cache: MarketCache) -> Signal<Int64?, MarketError> {
++        var model: Int64?
++        var backdrop: Int32?
++        for attribute in gift.attributes {
++            switch attribute {
++            case let .model(_, file, _, _):
++                model = file.fileId.id
++            case let .backdrop(_, id, _, _, _, _, _):
++                backdrop = id
++            default:
++                break
++            }
++        }
++        guard let model, let backdrop else {
++            return .single(nil)
++        }
++        func floor(_ filter: MarketFilter) -> Signal<Double?, MarketError> {
++            return self.marketFloor(account: account, giftId: gift.giftId, filter: filter, cache: cache)
++        }
++        // One after another, and without asking for the pair of the two, which is almost never on sale.
++        return floor(.collection)
++        |> mapToSignal { collection in
++            return floor(.model(model))
++            |> mapToSignal { modelFloor in
++                return floor(.backdrop(backdrop))
++                |> mapToSignal { backdropFloor in
++                    return self.floorCents(account: account, gift: gift, cache: cache)
++                    |> castError(MarketError.self)
++                    |> map { cents in
++                        return GiftPrice.value(floors: GiftMarketFloors(collection: collection, model: modelFloor, backdrop: backdropFloor, both: nil), floorCents: cents, slug: gift.slug, number: gift.number)
++                    }
++                }
++            }
++        }
++        |> take(1)
++    }
++
++    private static func needsPrice(_ item: Gift) -> StarGift.UniqueGift? {
++        guard LocalVisuals.isLocal(item.gift.reference), item.priceVersion != GiftPrice.version, case let .unique(gift) = item.gift.gift, gift.title != LocalVisuals.unknownCollectionTitle else {
++            return nil
++        }
++        return gift
++    }
++
++    private func pricePass(account: Account) -> Signal<Never, NoError> {
++        return deferred { () -> Signal<Never, NoError> in
++            let peerId = account.peerId
++            let cache = MarketCache.current.modify { current in
++                return CFAbsoluteTimeGetCurrent() - current.created > 3600.0 ? MarketCache() : current
++            }
++            var steps: Signal<Never, MarketError> = .complete()
++            for item in self.state(peerId: peerId).gifts {
++                guard let reference = item.gift.reference, let gift = LocalVisuals.needsPrice(item) else {
++                    continue
++                }
++                let step = self.marketValue(account: account, gift: gift, cache: cache)
++                |> deliverOnMainQueue
++                |> beforeNext { cents in
++                    self.update(peerId: peerId) { state in
++                        guard let index = state.gifts.firstIndex(where: { $0.gift.reference == reference }), case let .unique(current) = state.gifts[index].gift.gift, current.slug == gift.slug else {
++                            return
++                        }
++                        if let cents {
++                            state.gifts[index].gift = state.gifts[index].gift.withGift(.unique(current.withValue(usdCents: cents)))
++                        }
++                        // With nothing on the market the value of Telegram stays.
++                        state.gifts[index].priceVersion = GiftPrice.version
++                    }
++                }
++                |> ignoreValues
++                steps = steps |> then(step) |> then(.complete() |> delay(0.5, queue: Queue.concurrentDefaultQueue()))
++            }
++            // The next pass goes on from where this one stopped.
++            return steps
++            |> `catch` { _ -> Signal<Never, NoError> in
++                return .complete()
++            }
++        }
++    }
++
++    /// Prices the gifts that have none yet, whenever one is added.
++    func managedPrices(account: Account) -> Signal<Never, NoError> {
++        return self.signal(peerId: account.peerId)
++        |> map { state -> Set<String> in
++            return Set(state.gifts.compactMap { LocalVisuals.needsPrice($0)?.slug })
++        }
++        |> map { $0.isEmpty }
++        |> distinctUntilChanged
++        |> map { isEmpty -> Signal<Never, NoError> in
++            guard !isEmpty else {
++                return .complete()
++            }
++            let pause: Signal<Never, NoError> = .complete() |> delay(2.0, queue: Queue.concurrentDefaultQueue())
++            let rest: Signal<Never, NoError> = .complete() |> suspendAwareDelay(15.0, queue: Queue.concurrentDefaultQueue())
++            return (pause |> then(self.pricePass(account: account)) |> then(rest)) |> restart
++        }
++        |> switchToLatest
++    }
++
++    /// The details of the value: the collection is the real one, the value is the gift's own.
++    func valueInfo(_ info: StarGift.UniqueGift.ValueInfo?, slug: String, peerId: PeerId) -> StarGift.UniqueGift.ValueInfo? {
++        guard let info, info.currency == "USD" else {
++            return info
++        }
++        let value = self.state(peerId: peerId).gifts.lazy.compactMap { item -> Int64? in
++            guard item.priceVersion != nil, case let .unique(gift) = item.gift.gift, gift.slug == slug, gift.valueCurrency == "USD" else {
++                return nil
++            }
++            return gift.valueAmount
++        }.first
++        guard let value else {
++            return info
++        }
++        return StarGift.UniqueGift.ValueInfo(isLastSaleOnFragment: info.isLastSaleOnFragment, valueIsAverage: info.valueIsAverage, value: value, currency: info.currency, initialSaleDate: info.initialSaleDate, initialSaleStars: info.initialSaleStars, initialSalePrice: info.initialSalePrice, lastSaleDate: info.lastSaleDate, lastSalePrice: info.lastSalePrice, floorPrice: info.floorPrice, averagePrice: info.averagePrice, listedCount: info.listedCount, fragmentListedCount: info.fragmentListedCount, fragmentListedUrl: info.fragmentListedUrl)
++    }
++}
++
++extension StarGift.UniqueGift {
++    func withValue(usdCents: Int64) -> StarGift.UniqueGift {
++        return self.withSample(LocalVisuals.CollectibleSample(title: self.title, number: self.number, slug: self.slug, availability: self.availability, value: LocalVisuals.CollectibleValue(amount: usdCents, currency: "USD", usdAmount: usdCents), isReal: true))
++    }
++}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsProfile.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsProfile.swift
 new file mode 100644
 index 00000000..c1b3b798
@@ -7673,7 +8904,7 @@ index 00000000..16e4e120
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..6786a5bc
+index 00000000..0578e5ad
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -7683,7 +8914,7 @@ index 00000000..6786a5bc
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.6.2"
++    public static let version = "1.7"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -8166,15 +9397,37 @@ index 1072269c..3a467cb5 100644
          let requestService = self.requestService
          let requestGate = self.requestGate
          let launchLeadAvailable = self.launchLeadAvailable
+diff --git a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+index f99d09bd..10b1b7a3 100644
+--- a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
++++ b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+@@ -480,7 +480,7 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
+         }
+         for file in sentStickers {
+             if let entry = CodableEntry(RecentMediaItem(file)) {
+-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: LocalVisuals.shared.recentStickersLimit)
+             }
+         }
+         for file in sentGifs {
+@@ -698,7 +698,7 @@ func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManage
+         
+         for file in sentStickers {
+             if let entry = CodableEntry(RecentMediaItem(file)) {
+-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: LocalVisuals.shared.recentStickersLimit)
+             }
+         }
+         for file in sentGifs {
 diff --git a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
-index 737a85f0..0e2364c3 100644
+index 737a85f0..159e754c 100644
 --- a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
 +++ b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
 @@ -139,6 +139,9 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
              return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
          }
          let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
-+        if LocalVisuals.shared.isAnyGhost {
++        if LocalVisuals.shared.hides(.read) {
 +            return .single(.pushed(content: pushed))
 +        }
          let sent: Signal<Void, SyncCoreRequestError>
@@ -8184,14 +9437,95 @@ index 737a85f0..0e2364c3 100644
          return .discussion(inputPeer)
      }
      |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
-+        if LocalVisuals.shared.isAnyGhost {
++        if LocalVisuals.shared.hides(.read) {
 +            return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
 +        }
          let sent: Signal<Void, SyncCoreRequestError>
          switch request {
          case nil:
+diff --git a/submodules/TelegramCore/Sources/State/HistoryFillReconciliation.swift b/submodules/TelegramCore/Sources/State/HistoryFillReconciliation.swift
+index d808db17..a96f21c1 100644
+--- a/submodules/TelegramCore/Sources/State/HistoryFillReconciliation.swift
++++ b/submodules/TelegramCore/Sources/State/HistoryFillReconciliation.swift
+@@ -301,7 +301,10 @@ enum FetchedAnswerAge {
+ /// out of scope or nothing stored is left out, the normal case: the fill then proceeds exactly as before,
+ /// and the candidate read is its only added cost.
+ func historyFillReconciliation(transaction: Transaction, peer: Peer, peerInput: FetchMessageHistoryHoleThreadInput, namespace: MessageId.Namespace, space: MessageHistoryHoleOperationSpace, direction: MessageHistoryViewRelativeHoleDirection, filledRange: ClosedRange<MessageId.Id>, storeMessages: [StoreMessage]) -> HistoryFillReconciliation? {
+-    let candidates = historyFillCandidates(transaction: transaction, peer: peer, peerInput: peerInput, namespace: namespace, space: space, direction: direction, filledRange: filledRange, storeMessages: storeMessages)
++    let candidates = historyFillCandidates(transaction: transaction, peer: peer, peerInput: peerInput, namespace: namespace, space: space, direction: direction, filledRange: filledRange, storeMessages: storeMessages).filter { id in
++        // Already known to be deleted on the server and kept here.
++        return transaction.getMessage(id)?.isLocallyKept != true
++    }
+     if candidates.isEmpty {
+         return nil
+     }
+diff --git a/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift b/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
+index 436b47db..fe2f2863 100644
+--- a/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
++++ b/submodules/TelegramCore/Sources/State/HistoryViewStateValidation.swift
+@@ -981,7 +981,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+                                             if currentMessage.localTags.contains(.OutgoingLiveLocation) {
+                                                 updatedLocalTags.insert(.OutgoingLiveLocation)
+                                             }
+-                                            return .update(message.withUpdatedLocalTags(updatedLocalTags))
++                                            return .update(LocalHistory.carry(previous: currentMessage, updated: message.withUpdatedLocalTags(updatedLocalTags)))
+                                         } else {
+                                             var storeForwardInfo: StoreMessageForwardInfo?
+                                             if let forwardInfo = currentMessage.forwardInfo {
+@@ -1045,6 +1045,13 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
+                                         return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+                                     })
+                                 } else {
++                                    var pts: Int32?
++                                    if case let .channel(_, channelState) = historyState {
++                                        pts = channelState.pts
++                                    }
++                                    if LocalHistory.keepDeleted(transaction: transaction, ids: [id], channelPts: pts).contains(id) {
++                                        continue
++                                    }
+                                     _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+                                     Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
+                                 }
+@@ -1216,7 +1223,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
+                                         if currentMessage.localTags.contains(.OutgoingLiveLocation) {
+                                             updatedLocalTags.insert(.OutgoingLiveLocation)
+                                         }
+-                                        return .update(message.withUpdatedLocalTags(updatedLocalTags))
++                                        return .update(LocalHistory.carry(previous: currentMessage, updated: message.withUpdatedLocalTags(updatedLocalTags)))
+                                     } else {
+                                         var storeForwardInfo: StoreMessageForwardInfo?
+                                         if let forwardInfo = currentMessage.forwardInfo {
+@@ -1249,6 +1256,9 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
+                 
+                     for id in removedMessageIds {
+                         if !validMessageIds.contains(id) {
++                            if LocalHistory.keepDeleted(transaction: transaction, ids: [id]).contains(id) {
++                                continue
++                            }
+                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+                             Logger.shared.log("HistoryValidation", "deleting thread message \(id) in \(id.peerId)")
+                         }
+@@ -1457,7 +1467,7 @@ private func syncCoreHistoryValidationStoreAnswer(transaction: Transaction, stor
+                 if currentMessage.localTags.contains(.OutgoingLiveLocation) {
+                     updatedLocalTags.insert(.OutgoingLiveLocation)
+                 }
+-                return .update(message.withUpdatedLocalTags(updatedLocalTags))
++                return .update(LocalHistory.carry(previous: currentMessage, updated: message.withUpdatedLocalTags(updatedLocalTags)))
+             }
+             var storeForwardInfo: StoreMessageForwardInfo?
+             if let forwardInfo = currentMessage.forwardInfo {
+@@ -1704,6 +1714,9 @@ extension AccountStateManager.Impl {
+             }
+             for id in box.absent where !box.answerIds.contains(id) && transaction.messageExists(id: id) {
+                 // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
++                if LocalHistory.keepDeleted(transaction: transaction, ids: [id], channelPts: pts).contains(id) {
++                    continue
++                }
+                 _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+                 Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
+             }
 diff --git a/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift b/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
-index 7256668b..a96b2fcc 100644
+index 7256668b..0df7957d 100644
 --- a/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
 +++ b/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
 @@ -53,7 +53,7 @@ private final class AccountPresenceManagerImpl {
@@ -8199,7 +9533,7 @@ index 7256668b..a96b2fcc 100644
              self.onlineTimer = timer
              timer.start()
 -            request = self.network.request(Api.functions.account.updateStatus(offline: .boolFalse))
-+            request = self.network.request(Api.functions.account.updateStatus(offline: LocalVisuals.shared.isAnyGhost ? .boolTrue : .boolFalse))
++            request = self.network.request(Api.functions.account.updateStatus(offline: LocalVisuals.shared.hides(.online) ? .boolTrue : .boolFalse))
          } else {
              self.onlineTimer?.invalidate()
              self.onlineTimer = nil
@@ -8237,6 +9571,87 @@ index b1a5ae4e..b359c8ab 100644
          if count > 0 {
              let randomPartId = UInt64(UInt32(bitPattern: Int32.random(in: Int32.min ... Int32.max)))
              let timestampPart = UInt64(UInt32(bitPattern: Int32(Date().timeIntervalSince1970)))
+diff --git a/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift b/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
+index 7c455601..241d13c2 100644
+--- a/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
++++ b/submodules/TelegramCore/Sources/State/ServerMessageMerge.swift
+@@ -41,5 +41,5 @@ func mergedServerMessageUpdate(previous previousMessage: Message, updated messag
+         updatedMedia = previousMessage.media
+     }
+ 
+-    return message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedAttributes(updatedAttributes).withUpdatedMedia(updatedMedia)
++    return LocalHistory.carry(previous: previousMessage, updated: message.withUpdatedLocalTags(updatedLocalTags).withUpdatedFlags(updatedFlags).withUpdatedAttributes(updatedAttributes).withUpdatedMedia(updatedMedia))
+ }
+diff --git a/submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift b/submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift
+index 4f072ed1..8e1e348b 100644
+--- a/submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift
++++ b/submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift
+@@ -271,7 +271,8 @@ func confirmStoredMessagesOnce(accountPeerId: PeerId, postbox: Postbox, source:
+ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) -> [MessageId] {
+     var regularIds: [MessageId] = []
+     var channelIds: [MessageId] = []
+-    for id in ids {
++    let kept = LocalHistory.keepDeleted(transaction: transaction, ids: ids)
++    for id in ids where !kept.contains(id) {
+         if id.peerId.namespace == Namespaces.Peer.CloudChannel {
+             channelIds.append(id)
+         } else {
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+index 5244f7b5..29b2537f 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -129,6 +129,9 @@ extension ReplayContext {
+         }
+ 
+         let _ = transaction.addMessages(messages, location: location)
++        if location == .InOrder {
++            LocalKeptMedia.shared.arrived(transaction: transaction, messages: messages)
++        }
+         if atTheTop {
+             for message in messages {
+                 let chatPeerId = message.id.peerId
+@@ -326,7 +329,11 @@ extension ReplayContext {
+     
+     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+         // An id that names no stored message names no chat: the counters that could count it are forgotten.
+-        let attributed = transaction.messageIdsForGlobalIds(ids).count
++        let known = transaction.messageIdsForGlobalIds(ids)
++        let attributed = known.count
++        let kept = Set(LocalHistory.keepDeleted(transaction: transaction, ids: known).map(\.id))
++        let requested = ids
++        let ids = ids.filter { !kept.contains($0) }
+         var resourceIds: [MediaResourceId] = []
+         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
+             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+@@ -335,12 +342,14 @@ extension ReplayContext {
+             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+         }
+         deletedMessageIds.append(contentsOf: ids.map { .global($0) })
+-        if attributed < Set(ids).count {
++        if attributed < Set(requested).count {
+             forgetMessageCountersOfUnattributedIds(transaction: transaction)
+         }
+     }
+     
+     func applyDeleteMessages(_ ids: [MessageId]) {
++        let kept = LocalHistory.keepDeleted(transaction: transaction, ids: ids)
++        let ids = ids.filter { !kept.contains($0) }
+         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
+             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+         })
+diff --git a/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift b/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
+index fe1b5734..6aa00226 100644
+--- a/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
+@@ -40,7 +40,7 @@ func addSynchronizeRecentlyUsedMediaOperation(transaction: Transaction, category
+ func addRecentlyUsedSticker(transaction: Transaction, fileReference: FileMediaReference) {
+     if let resource = fileReference.media.resource as? CloudDocumentMediaResource {
+         if let entry = CodableEntry(RecentMediaItem(fileReference.media)) {
+-            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry), removeTailIfCountExceeds: LocalVisuals.shared.recentStickersLimit)
+         }
+         addSynchronizeRecentlyUsedMediaOperation(transaction: transaction, category: .stickers, operation: .add(id: resource.fileId, accessHash: resource.accessHash, fileReference: fileReference))
+     }
 diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramUser.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramUser.swift
 index b8ca4f51..bedf4f98 100644
 --- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_TelegramUser.swift
@@ -9141,7 +10556,7 @@ index f7ed35f1..caaafcc1 100644
          return _internal_parseInputInvoice(transaction: transaction, source: source)
      }
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift b/submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift
-index e90f7c7e..5e280a1b 100644
+index e90f7c7e..e3c4824e 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Payments/TelegramEnginePayments.swift
 @@ -94,6 +94,9 @@ public extension TelegramEngine {
@@ -9154,6 +10569,16 @@ index e90f7c7e..5e280a1b 100644
              return _internal_canPurchasePremium(postbox: self.account.postbox, network: self.account.network, purpose: purpose)
          }
          
+@@ -257,7 +260,9 @@ public extension TelegramEngine {
+         }
+         
+         public func getUniqueStarGiftValueInfo(slug: String) -> Signal<StarGift.UniqueGift.ValueInfo?, NoError> {
++            let peerId = self.account.peerId
+             return _internal_getUniqueStarGiftValueInfo(account: self.account, slug: slug)
++            |> map { LocalVisuals.shared.valueInfo($0, slug: slug, peerId: peerId) }
+         }
+                 
+         public func checkStarGiftWithdrawalAvailability(reference: StarGiftReference) -> Signal<Never, RequestStarGiftWithdrawalError> {
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift
 index cc9e6011..aab3c3a7 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/AddressNames.swift
@@ -9195,6 +10620,20 @@ index d9913ba8..0332bd01 100644
      var flags: Int32 = 0
      if let _ = birthday {
          flags |= (1 << 0)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChannelRecommendation.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChannelRecommendation.swift
+index c1a84d71..a22dc324 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChannelRecommendation.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Peers/ChannelRecommendation.swift
+@@ -237,6 +237,9 @@ func _internal_recommendedAppPeerIds(account: Account) -> Signal<[EnginePeer.Id]
+ }
+ 
+ func _internal_recommendedChannels(account: Account, peerId: EnginePeer.Id?) -> Signal<RecommendedChannels?, NoError> {
++    if peerId != nil && LocalVisuals.shared.has(.hidesSimilar) {
++        return .single(nil)
++    }
+     let key = PostboxViewKey.cachedItem(entryId(peerId: peerId))
+     return account.postbox.combinedView(keys: [key])
+     |> mapToSignal { views -> Signal<RecommendedChannels?, NoError> in
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift b/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift
 index 066bb843..4d07f4ce 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Peers/Peer.swift
@@ -9279,6 +10718,18 @@ index 9f545455..0805d9d7 100644
                                                      .withUpdatedInviteRequestsPending(requestsPending)
                                                      .withUpdatedSendAsPeerId(sendAsPeerId)
                                                      .withUpdatedReactionSettings(.known(mappedReactionSettings))
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeers.swift b/submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeers.swift
+index c483fc2d..dcacbacb 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeers.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Privacy/BlockedPeers.swift
+@@ -21,6 +21,7 @@ func _internal_requestUpdatePeerIsBlocked(account: Account, peerId: PeerId, isBl
+                 |> mapToSignal { result -> Signal<Void, NoError> in
+                     return account.postbox.transaction { transaction -> Void in
+                         if result != nil {
++                            LocalVisuals.shared.blockedChanged(peerId, isBlocked: isBlocked)
+                             transaction.updatePeerCachedData(peerIds: Set([peerId]), update: { _, current in
+                                 let previous: CachedUserData
+                                 if let current = current as? CachedUserData {
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Stickers/TelegramEngineStickers.swift b/submodules/TelegramCore/Sources/TelegramEngine/Stickers/TelegramEngineStickers.swift
 index a4514729..547bcd8b 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Stickers/TelegramEngineStickers.swift
@@ -9457,6 +10908,62 @@ index ef64c4b8..914766e8 100644
          case let channel as TelegramChannel:
              return channel.profileBackgroundEmojiId
          default:
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+index 67774e5c..9487a18e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+@@ -608,7 +608,9 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
+             
+             var updatedDateText = arguments.dateText
+             if arguments.edited {
+-                if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
++                if LocalVisuals.shared.showsEditedSign {
++                    updatedDateText = "\(LocalVisuals.editedSign) \(updatedDateText)"
++                } else if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
+                 } else {
+                     updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                 }
+@@ -618,7 +620,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
+             }
+             
+             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
+-            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
++            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: LocalVisuals.withSigns(NSAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor)), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+             
+             let checkOffset = floor(arguments.presentationData.fontSize.baseDisplaySize * 6.0 / 17.0)
+             
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+index bf71cb20..3615cc9e 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+@@ -142,7 +142,7 @@ public func stringForMessageTimestampStatus(
+     if let scheduleTime = message.scheduleTime {
+         timestamp = scheduleTime
+     } else {
+-        if let useEditedTimestamp = context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp, let editedTimestamp = message.editedTime {
++        if !LocalVisuals.shared.showsEditedSign, let useEditedTimestamp = context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp, let editedTimestamp = message.editedTime {
+             timestamp = editedTimestamp
+             format = .full
+             isFullEditedDate = true
+@@ -163,7 +163,7 @@ public func stringForMessageTimestampStatus(
+         timestamp = orignalDate
+     }
+     
+-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
++    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: LocalVisuals.shared.has(.seconds))
+     if timestamp == scheduleWhenOnlineTimestamp {
+         dateText = "         "
+     }
+@@ -257,6 +257,9 @@ public func stringForMessageTimestampStatus(
+             dateText = "\(authorTitle), \(dateText)"
+         }
+     }
++    if message.attributes.contains(where: { $0 is LocalDeletedMessageAttribute }) {
++        dateText = "\(LocalVisuals.deletedSign) \(dateText)"
++    }
+     
+     return dateText
+ }
 diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift
 index 939dbdb9..9a6d7a0c 100644
 --- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2HeaderModel.swift
@@ -10207,7 +11714,7 @@ index 81de0fde..d0e91ca9 100644
                      }, action: { [weak pane] _, f in
                          f(.default)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
-index d0857f9b..cff38470 100644
+index d0857f9b..05556fee 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 @@ -14,6 +14,7 @@ import TelegramNotices
@@ -10218,7 +11725,7 @@ index d0857f9b..cff38470 100644
  import PeerInfoData
  
  extension PeerInfoScreenNode {
-@@ -914,6 +915,29 @@ extension PeerInfoScreenNode {
+@@ -914,6 +915,37 @@ extension PeerInfoScreenNode {
                          }
                      }
                      
@@ -10244,6 +11751,14 @@ index d0857f9b..cff38470 100644
 +                            presentLocalVisualsBan(context: self.context, peer: .user(user))
 +                        })))
 +                    }
++
++                    let peerIdText = LocalVisuals.peerIdText(user.id)
++                    items.append(.action(ContextMenuActionItem(text: "ID: \(peerIdText)", icon: { theme in
++                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
++                    }, action: { _, f in
++                        f(.default)
++                        UIPasteboard.general.string = peerIdText
++                    })))
 +
                      let finalItemsCount = items.count
                      
@@ -10690,15 +12205,16 @@ index ce92654c..13a86015 100644
          self.giftsListView.beginReordering()
      }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-index 91b084cd..4fcfbb0c 100644
+index 91b084cd..2841a13a 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileAction.swift
-@@ -35,6 +35,8 @@ public enum ProfileAction: Equatable {
+@@ -35,6 +35,9 @@ public enum ProfileAction: Equatable {
      /// Disable Sharing is `true`.
      case setSharingDisabled(Bool)
      case report
 +    case giveModMark
 +    case banInMod
++    case copyPeerId(String)
      /// The round avatar's long press (slice 2c): report the profile photo or video, from the menu.
      case reportProfilePhoto
      /// A contact's edit mode (slice 3a): enter it (the bar's Edit), leave without saving (X), save (the checkmark), the
@@ -10716,15 +12232,16 @@ index 69205eb3..4954e82d 100644
      public var bot: ProfileBotSnapshot?
      /// An own bot's edit rows' facts and its editable info (slice 4b); nil otherwise, the info nil until loaded.
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
-index a4540347..befdb81d 100644
+index a4540347..c1e5db85 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileMenus.swift
-@@ -33,6 +33,8 @@ public enum ProfileMenuItemKind: Equatable {
+@@ -33,6 +33,9 @@ public enum ProfileMenuItemKind: Equatable {
      case disableSharing
      case enableSharing
      case report
 +    case giveModMark
 +    case banInMod
++    case copyPeerId(String)
      /// The round avatar's long press (slice 2c): today's "Report Profile Photo" / "Report Profile Video".
      case reportProfilePhoto
      /// My Profile's rows (slice 7b): `MyProfile_PhoneActionEdit`, `MyProfile_UsernameActionEdit`,
@@ -10744,7 +12261,7 @@ index 081ffcc1..4ed468f6 100644
                  return
              }
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
-index 58fa87d3..44a1d422 100644
+index 58fa87d3..8a6082e8 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileMenuAppearance.swift
 @@ -1,6 +1,7 @@
@@ -10755,18 +12272,20 @@ index 58fa87d3..44a1d422 100644
  import TelegramPresentationData
  import ContextUI
  import AppBundle
-@@ -217,6 +218,10 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
+@@ -217,6 +218,12 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
          return ProfileMenuItemAppearance(text: strings.Conversation_DeleteMessagesFor(peerName).string, icon: noIcon)
      case .deleteForMe:
          return ProfileMenuItemAppearance(text: strings.Conversation_DeleteMessagesForMe, icon: noIcon)
 +    case .giveModMark:
 +        return ProfileMenuItemAppearance(text: "Выдать галочку", icon: contextIcon("Check"))
++    case let .copyPeerId(id):
++        return ProfileMenuItemAppearance(text: "ID: \(id)", icon: contextIcon("Copy"))
 +    case .banInMod:
 +        return ProfileMenuItemAppearance(text: "Забанить в моде", icon: contextIcon("Restrict", destructive: item.isDestructive))
      case .block:
          return ProfileMenuItemAppearance(text: strings.Conversation_BlockUser, icon: contextIcon("Restrict", destructive: item.isDestructive))
      // The rows' menus (phone, username, birthday, bio, note) close before they act, as today's (`c?.dismiss { … }` in
-@@ -294,7 +299,7 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
+@@ -294,7 +301,7 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
      case .addGiftsToCollection:
          return ProfileMenuItemAppearance(text: strings.PeerInfo_Gifts_AddGifts, icon: bundleIcon("Peer Info/Gifts/AddGift"), dismissesWithoutContent: false)
      case .reorderGifts:
@@ -10793,7 +12312,7 @@ index 6419b882..6695621b 100644
          |> distinctUntilChanged(isEqual: { (lhs: (ProfileGiftsContext.Filters, ProfileGiftsContext.Sorting, Bool), rhs: (ProfileGiftsContext.Filters, ProfileGiftsContext.Sorting, Bool)) -> Bool in
              return lhs.0 == rhs.0 && lhs.1 == rhs.1 && lhs.2 == rhs.2
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
-index caa75eb6..a830971f 100644
+index caa75eb6..aa9b285d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSafetyHandler.swift
 @@ -12,6 +12,7 @@ import TelegramIntents
@@ -10804,7 +12323,7 @@ index caa75eb6..a830971f 100644
  
  /// Blocking, reporting, a secret chat, its key, adding a contact and a reaction's removal or report (report I §3,
  /// items 2, 9, 11; §5). Ported from today's `updateBlocked`, `openReport`, `openStartSecretChat`, `openEncryptionKey`,
-@@ -31,6 +32,14 @@ final class ProfileSafetyHandler: ProfileActionHandler {
+@@ -31,6 +32,16 @@ final class ProfileSafetyHandler: ProfileActionHandler {
              self.updateBlocked(true)
          case .unblock:
              self.updateBlocked(false)
@@ -10812,6 +12331,8 @@ index caa75eb6..a830971f 100644
 +            if let peer = self.environment.userPeer {
 +                presentLocalVisualsMark(context: self.environment.context, peer: peer)
 +            }
++        case let .copyPeerId(id):
++            UIPasteboard.general.string = id
 +        case .banInMod:
 +            if let peer = self.environment.userPeer {
 +                presentLocalVisualsBan(context: self.environment.context, peer: peer)
@@ -10951,7 +12472,7 @@ index a1e90cd2..46b48fce 100644
          selection.updated = { [weak self] transition in
              self?.pageView?.relayout(transition: transition)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
-index 2ed1688f..dd72413a 100644
+index 2ed1688f..fa56614e 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
 @@ -32,6 +32,7 @@ import PeerInfoAvatarListNode
@@ -10975,7 +12496,26 @@ index 2ed1688f..dd72413a 100644
              self.headerView.onBadgeTap = { [weak self] badgeView in
                  self?.badgeTapped(badgeView)
              }
-@@ -3875,7 +3882,12 @@ final class ProfileScreenComponent: Component {
+@@ -3858,10 +3865,11 @@ final class ProfileScreenComponent: Component {
+                     return
+                 }
+             case .more:
++                let peerIdEntries: [ProfileMenuEntry] = (self.component?.data?.peer).map { [.item(ProfileMenuItem(kind: .copyPeerId(LocalVisuals.peerIdText($0.id)), action: .copyPeerId(LocalVisuals.peerIdText($0.id))))] } ?? []
+                 if let channel = snapshot.channel {
+                     // A channel's More menu (slice 6b).
+                     if let menu = channel.menu {
+-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
++                        self.presentButtonMenu(profileGroupMoreMenu(menu) + peerIdEntries, kind: kind, view: view, gesture: gesture, controller: controller)
+                     } else {
+                         gesture?.cancel()
+                     }
+@@ -3870,12 +3878,17 @@ final class ProfileScreenComponent: Component {
+                 if let group = snapshot.group {
+                     // A group's More menu (slice 5b).
+                     if let menu = group.menu {
+-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
++                        self.presentButtonMenu(profileGroupMoreMenu(menu) + peerIdEntries, kind: kind, view: view, gesture: gesture, controller: controller)
+                         return
                      }
                      action = nil
                  } else {
@@ -10985,7 +12525,7 @@ index 2ed1688f..dd72413a 100644
 +                        entries.append(.item(ProfileMenuItem(kind: .giveModMark, action: .giveModMark)))
 +                        entries.append(.item(ProfileMenuItem(kind: .banInMod, isDestructive: true, action: .banInMod)))
 +                    }
-+                    self.presentButtonMenu(entries, kind: kind, view: view, gesture: gesture, controller: controller)
++                    self.presentButtonMenu(entries + peerIdEntries, kind: kind, view: view, gesture: gesture, controller: controller)
                      return
                  }
              case .stop:
@@ -11392,6 +12932,153 @@ index 36e9aaa0..ed0a7b4d 100644
          self.context.account.shouldKeepOnlinePresence.set(.single(false))
          self.context.account.shouldBeServiceTaskMaster.set(.single(.never))
          self.loggedOutDisposable.dispose()
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift
+index 0b210465..8fbb6031 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift
+@@ -280,6 +280,10 @@ extension ChatControllerImpl {
+             updatedAction = .preview
+         }
+         
++        if LocalVisuals.shared.has(.confirmsVoice), case .send = action {
++            updatedAction = .preview
++        }
++        
+         var sendImmediately = false
+         if let _ = self.presentationInterfaceState.sendPaidMessageStars, case .send = action {
+             updatedAction = .preview
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 51ea8df4..77c5760b 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -2590,6 +2590,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             guard let strongSelf = self else {
+                 return false
+             }
++            if LocalVisuals.shared.asksFirst(.confirmsStickers) {
++                strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: "Отправить стикер?", actions: [
++                    TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.MediaPicker_Send, action: {
++                        LocalVisuals.shared.confirm(.confirmsStickers)
++                        let _ = self?.controllerInteraction?.sendSticker(fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets)
++                    })
++                ]), in: .window(.root))
++                return false
++            }
+             
+             if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                 if let sourceView, let sourceRect {
+@@ -2866,6 +2876,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+             }
+         }, sendGif: { [weak self] fileReference, sourceView, sourceRect, silentPosting, schedule in
+             if let strongSelf = self {
++            if LocalVisuals.shared.asksFirst(.confirmsGifs) {
++                strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: "Отправить GIF?", actions: [
++                    TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
++                    TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.MediaPicker_Send, action: {
++                        LocalVisuals.shared.confirm(.confirmsGifs)
++                        let _ = self?.controllerInteraction?.sendGif(fileReference, sourceView, sourceRect, silentPosting, schedule)
++                    })
++                ]), in: .window(.root))
++                return false
++            }
+                 if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
+                     strongSelf.interfaceInteraction?.displaySlowmodeTooltip(sourceView, sourceRect)
+                     return false
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+index 0a9ca111..d47ab112 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+@@ -181,6 +181,9 @@ func chatHistoryEntriesForView(
+         if pendingRemovedMessages.contains(message.id) {
+             continue
+         }
++        if LocalVisuals.shared.hidesMessage(message) {
++            continue
++        }
+         
+         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
+             if isUndisplayedForumTopicRoot(message, location: location, additionalData: view.additionalData) {
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 43adb0dd..bf5f86e2 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1367,6 +1367,48 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
++        let localLanguage = chatPresentationInterfaceState.strings.baseLanguageCode
++        let editHistory = messages.flatMap(\.localEditHistory)
++        if !editHistory.isEmpty {
++            actions.append(.action(ContextMenuActionItem(text: LocalVisuals.editHistoryTitle(languageCode: localLanguage), icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
++            }, action: { c, _ in
++                c?.dismiss(completion: {
++                    let text = LocalVisuals.editHistoryText(editHistory)
++                    controllerInteraction.presentController(textAlertController(context: context, title: LocalVisuals.editHistoryTitle(languageCode: localLanguage), text: text, actions: [
++                        TextAlertAction(type: .genericAction, title: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, action: {
++                            UIPasteboard.general.string = text
++                        }),
++                        TextAlertAction(type: .defaultAction, title: chatPresentationInterfaceState.strings.Common_OK, action: {})
++                    ]), nil)
++                })
++            })))
++        }
++        if message.id.namespace == Namespaces.Message.Cloud {
++            let details = LocalVisuals.details(message, languageCode: localLanguage)
++            actions.append(.action(ContextMenuActionItem(text: LocalVisuals.detailsTitle(languageCode: localLanguage), icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
++            }, action: { c, _ in
++                c?.dismiss(completion: {
++                    controllerInteraction.presentController(textAlertController(context: context, title: LocalVisuals.detailsTitle(languageCode: localLanguage), text: details, actions: [
++                        TextAlertAction(type: .genericAction, title: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, action: {
++                            UIPasteboard.general.string = details
++                        }),
++                        TextAlertAction(type: .defaultAction, title: chatPresentationInterfaceState.strings.Common_OK, action: {})
++                    ]), nil)
++                })
++            })))
++        }
++        let keptIds = (selectAll ? messages : [message]).filter(\.isLocallyKept).map(\.id)
++        if !keptIds.isEmpty {
++            actions.append(.action(ContextMenuActionItem(text: LocalVisuals.removeKeptTitle(languageCode: localLanguage), icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Clear"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, f in
++                LocalVisuals.shared.removeKeptMessages(account: context.account, ids: keptIds)
++                f(.default)
++            })))
++        }
++        
+         let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
+             if !isExpired {
+@@ -2391,7 +2433,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 authorTitle = nil
+             }
+             // The "Edited" row shows when the message was sent where the server asks for it (`infoText()`).
+-            let editedRowShowsSentTime = isEdited && (context.getAppConfigValue("message_primary_edited_date") as? Bool ?? false)
++            let editedRowShowsSentTime = isEdited && !LocalVisuals.shared.showsEditedSign && (context.getAppConfigValue("message_primary_edited_date") as? Bool ?? false)
+             let infoRows: [ContextMenuItem] = chatMessageBubblelessMenuInfoRows(hasAuthor: authorTitle != nil, editedRowShowsSentTime: editedRowShowsSentTime).map { row in
+                 switch row {
+                 case .sent:
+@@ -3473,7 +3515,7 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
+         if let info = self.item.info {
+             switch info {
+             case .edited:
+-                if let useEditedTimestamp = self.item.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
++                if !LocalVisuals.shared.showsEditedSign, let useEditedTimestamp = self.item.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
+                     self.iconNode.image = generateScaledImage(image: generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Time"), color: presentationData.theme.contextMenu.primaryColor), size: CGSize(width: 20.0, height: 20.0), opaque: false)
+                 } else {
+                     self.iconNode.image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Message/MenuEditIcon"), color: presentationData.theme.contextMenu.primaryColor)
+@@ -3648,7 +3690,7 @@ private final class ChatReadReportContextItemNode: ASDisplayNode, ContextMenuCus
+             guard let editedTime = self.item.message.editedTime, editedTime != 0 else {
+                 return nil
+             }
+-            if let useEditedTimestamp = self.item.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
++            if !LocalVisuals.shared.showsEditedSign, let useEditedTimestamp = self.item.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
+                 return self.sentTimestampText(self.item.message.timestamp)
+             }
+             let strings = self.presentationData.strings
 diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
 index 6182073c..7f5408f2 100644
 --- a/submodules/TelegramUI/Sources/SharedAccountContext.swift

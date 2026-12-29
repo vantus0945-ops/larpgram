@@ -2510,6 +2510,119 @@ index 37e7b738..51921084 100644
 +            path: "Sources/")
      ]
  )
+diff --git a/packages/ChatHistoryModel/Sources/ChatHistoryModel/ChatHistoryEntry.swift b/packages/ChatHistoryModel/Sources/ChatHistoryModel/ChatHistoryEntry.swift
+index 27c90a7d..0ed90bb8 100644
+--- a/packages/ChatHistoryModel/Sources/ChatHistoryModel/ChatHistoryEntry.swift
++++ b/packages/ChatHistoryModel/Sources/ChatHistoryModel/ChatHistoryEntry.swift
+@@ -803,6 +803,9 @@ public func messageEntries(_ messagesEntries: [MessageHistoryEntry], location: C
+     let isNewThread = messagesEntries.last?.message.threadId == EngineMessage.newTopicThreadId
+     
+     messagesEntries = messagesEntries.filter { entry in
++        if LocalVisuals.shared.hidesMessage(entry.message) {
++            return false
++        }
+         if isNewThread, entry.message.threadId != EngineMessage.newTopicThreadId {
+             return false
+         } else if chatHistoryMessageIsUndisplayedForumRoot(entry.message, location: location, peer: peer) {
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatCompactChrome.swift b/packages/ChatUI/Sources/ChatUI/ChatCompactChrome.swift
+index 3dfcf3cf..e711df28 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatCompactChrome.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatCompactChrome.swift
+@@ -621,6 +621,7 @@ extension ChatCompactChrome {
+             || attribute is ContentRequiresValidationMessageAttribute || attribute is ValidationMessageAttribute || attribute is EmbeddedMediaStickersMessageAttribute
+             || attribute is AuthSessionInfoAttribute || attribute is PendingProcessingMessageAttribute || attribute is PublishedSuggestedPostMessageAttribute
+             || attribute is SummarizationMessageAttribute || attribute is ReplyThreadMessageAttribute
++            || attribute is LocalDeletedMessageAttribute || attribute is LocalEditHistoryAttribute
+     }
+ 
+     static func acceptsGroupHeader(_ attribute: MessageAttribute, chat: Chat) -> Bool {
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatCompactChromeEdit.swift b/packages/ChatUI/Sources/ChatUI/ChatCompactChromeEdit.swift
+index 00f9a12e..b3dbd466 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatCompactChromeEdit.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatCompactChromeEdit.swift
+@@ -22,14 +22,22 @@ extension ChatCompactChrome {
+ 
+     static func edit(_ message: Message, interaction: ChatInteraction, presentation: TelegramPresentationTheme, isIncoming: Bool, lead: CGFloat, isList: Bool = false,
+                      color: NSColor? = nil, group: [Message] = []) -> Edit?? {
++        if message.isLocallyKept || group.contains(where: \.isLocallyKept) {
++            let isEdited = LocalVisuals.shared.showsEditedSign && (group + [message]).contains(where: { $0.editedAttribute?.isHidden == false })
++            let mark = NSAttributedString.initialize(string: isEdited ? "\(LocalVisuals.editedSign) \(LocalVisuals.deletedSign)" : LocalVisuals.deletedSign, color: color ?? (isList ? presentation.colors.grayText : presentation.chat.grayText(isIncoming, true)), font: isList ? .normal(.short) : .normal(.small))
++            guard let label = line(LocalVisuals.withSigns(mark), interactions: TextViewInteractions()) else { return nil }
++            var rect = NSMakeSize(.greatestFiniteMagnitude, ChatCompactRowGeometry.rightHeight).bounds.focus(label.layoutSize)
++            rect.origin.x = lead + 2
++            return Edit(label: label, frame: rect, lead: rect.maxX, fullDateSuffix: "")
++        }
+         guard let attribute = group.compactMap(\.editedAttribute).min(by: { $0.date < $1.date }) ?? message.editedAttribute else { return .some(nil) }
+         guard supportsEdit(message, interaction: interaction) else { return nil }
+         let context = interaction.interactionContext
+         let suffix = " (\(DateSelectorUtil.chatFullDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(attribute.date)))))"
+         let visible = !attribute.isHidden && !interaction.isLogInteraction && !message.isScheduledMessage && message.id.peerId != context.peerId
+         guard visible else { return Edit(label: nil, frame: nil, lead: lead, fullDateSuffix: suffix) }
+-        let string = NSAttributedString.initialize(string: primaryEdit(message, interaction: interaction, group: group)?.label ?? L.chat.messageEdited, color: color ?? (isList ? presentation.colors.grayText : presentation.chat.grayText(isIncoming, true)), font: isList ? .normal(.short) : .normal(.small))
+-        guard let label = line(string, interactions: TextViewInteractions()) else { return nil }
++        let string = NSAttributedString.initialize(string: LocalVisuals.shared.showsEditedSign ? LocalVisuals.editedSign : primaryEdit(message, interaction: interaction, group: group)?.label ?? L.chat.messageEdited, color: color ?? (isList ? presentation.colors.grayText : presentation.chat.grayText(isIncoming, true)), font: isList ? .normal(.short) : .normal(.small))
++        guard let label = line(LocalVisuals.withSigns(string), interactions: TextViewInteractions()) else { return nil }
+         var rect = NSMakeSize(.greatestFiniteMagnitude, ChatCompactRowGeometry.rightHeight).bounds.focus(label.layoutSize)
+         rect.origin.x = lead + 2
+         return Edit(label: label, frame: rect, lead: rect.maxX, fullDateSuffix: suffix)
+@@ -53,7 +61,7 @@ extension ChatCompactChrome {
+         #if LOOM_BENCH
+         if ProcessInfo.processInfo.environment["SCREENLAB_PRIMARY_EDITED_DATE"] == "1" { return true }
+         #endif
+-        return context.appConfiguration.getBoolValue("message_primary_edited_date", orElse: false)
++        return !LocalVisuals.shared.showsEditedSign && context.appConfiguration.getBoolValue("message_primary_edited_date", orElse: false)
+     }
+ 
+     static func stampTime(_ message: Message, group: [Message] = [], interaction: ChatInteraction, date: Date) -> String {
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatController+SendingActions.swift b/packages/ChatUI/Sources/ChatUI/ChatController+SendingActions.swift
+index 00dbee53..39c17c84 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatController+SendingActions.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatController+SendingActions.swift
+@@ -1161,8 +1161,16 @@ extension ChatController {
+             sendMediaWithAnalytics(media, journey, analyticsContext, nil)
+         }
+ 
+-        chatInteraction.sendRecordingMediaWithAnalytics = { media, analyticsContext, request in
+-            sendMediaWithAnalytics(media, nil, analyticsContext, request)
++        chatInteraction.sendRecordingMediaWithAnalytics = { [weak self] media, analyticsContext, request in
++            guard LocalVisuals.shared.has(.confirmsVoice), let window = self?.context.window else {
++                sendMediaWithAnalytics(media, nil, analyticsContext, request)
++                return
++            }
++            verifyAlert_button(for: window, header: "Отправить запись?", information: "Если отменить, запись пропадёт.", successHandler: { _ in
++                sendMediaWithAnalytics(media, nil, analyticsContext, request)
++            }, cancelHandler: {
++                request?.end()
++            })
+         }
+ 
+         let sendAppFileWithAnalytics: (TelegramMediaFile, Bool, String?, Bool, ItemCollectionId?, ChatTextInputState?, ChatInteraction.Schedule?, AnalyticsContext?, AnalyticsStickerSendRequest?) -> Void = { [weak self] file, silent, query, schedule, collectionId, caption, preSchedule, inheritedContext, stickerRequest in
+@@ -1338,12 +1346,23 @@ extension ChatController {
+             }
+         }
+ 
++        let confirming: (TelegramMediaFile, @escaping () -> Void) -> Void = { [weak self] file, send in
++            let extra: LocalVisuals.Extra = file.isAnimated && !file.isSticker && !file.isAnimatedSticker ? .confirmsGifs : .confirmsStickers
++            guard LocalVisuals.shared.has(extra), let window = self?.context.window else {
++                send()
++                return
++            }
++            verifyAlert_button(for: window, header: extra == .confirmsGifs ? "Отправить GIF?" : "Отправить стикер?", information: nil, successHandler: { _ in
++                send()
++            })
++        }
++
+         chatInteraction.sendAppFile = { file, silent, query, schedule, collectionId, caption, preSchedule in
+-            sendAppFileWithAnalytics(file, silent, query, schedule, collectionId, caption, preSchedule, nil, nil)
++            confirming(file) { sendAppFileWithAnalytics(file, silent, query, schedule, collectionId, caption, preSchedule, nil, nil) }
+         }
+ 
+         chatInteraction.sendAppFileWithContext = { file, silent, query, schedule, collectionId, caption, preSchedule, analyticsContext in
+-            sendAppFileWithAnalytics(file, silent, query, schedule, collectionId, caption, preSchedule, analyticsContext, nil)
++            confirming(file) { sendAppFileWithAnalytics(file, silent, query, schedule, collectionId, caption, preSchedule, analyticsContext, nil) }
+         }
+ 
+         chatInteraction.sendCreatedStickerWithAnalytics = { file, analyticsContext, request in
 diff --git a/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift b/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift
 index 57af6a02..1f3223d4 100644
 --- a/packages/ChatUI/Sources/ChatUI/ChatInterfaceInteraction.swift
@@ -2523,6 +2636,44 @@ index 57af6a02..1f3223d4 100644
  
                                  switch amount.currency {
                                  case .ton:
+diff --git a/packages/ChatUI/Sources/ChatUI/ChatMessageMenuItems.swift b/packages/ChatUI/Sources/ChatUI/ChatMessageMenuItems.swift
+index afeb05e8..fccb5190 100644
+--- a/packages/ChatUI/Sources/ChatUI/ChatMessageMenuItems.swift
++++ b/packages/ChatUI/Sources/ChatUI/ChatMessageMenuItems.swift
+@@ -1737,7 +1737,7 @@ private func buildChatMenuItems(
+         
+         if !isService, let edited = message.editedAttribute {
+             
+-            let message_primary_edited_date = context.appConfiguration.getBoolValue("message_primary_edited_date", orElse: false)
++            let message_primary_edited_date = !LocalVisuals.shared.showsEditedSign && context.appConfiguration.getBoolValue("message_primary_edited_date", orElse: false)
+             
+             let string: String
+             let result: String
+@@ -1750,6 +1750,24 @@ private func buildChatMenuItems(
+             }
+             sevenBlock.append(ContextMenuItem(result, itemImage: MenuAnimation.menu_edited.value))
+         }
++        let localLanguage = appCurrentLanguage.primaryLanguage.languageCode
++        let editHistory = message.localEditHistory
++        if !editHistory.isEmpty {
++            sevenBlock.append(ContextMenuItem(LocalVisuals.editHistoryTitle(languageCode: localLanguage), handler: {
++                alert(for: context.window, header: LocalVisuals.editHistoryTitle(languageCode: localLanguage), info: LocalVisuals.editHistoryText(editHistory))
++            }, itemImage: MenuAnimation.menu_edited.value))
++        }
++        if message.id.namespace == Namespaces.Message.Cloud {
++            sevenBlock.append(ContextMenuItem(LocalVisuals.detailsTitle(languageCode: localLanguage), handler: {
++                alert(for: context.window, header: LocalVisuals.detailsTitle(languageCode: localLanguage), info: LocalVisuals.details(message, languageCode: localLanguage))
++            }, itemImage: MenuAnimation.menu_copy.value))
++        }
++        if message.isLocallyKept {
++            let keptId = message.id
++            sevenBlock.append(ContextMenuItem(LocalVisuals.removeKeptTitle(languageCode: localLanguage), handler: {
++                LocalVisuals.shared.removeKeptMessages(account: context.account, ids: [keptId])
++            }, itemImage: MenuAnimation.menu_clear_history.value))
++        }
+         
+         
+         if message.pendingProcessingAttribute != nil {
 diff --git a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift b/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
 index 28457194..43783357 100644
 --- a/packages/ChatUI/Sources/ChatUI/ChatServiceContent+Gifts.swift
@@ -2642,6 +2793,29 @@ index 3ed6034c..4adc07f1 100644
              |> mapToQueue { view, state, appearance, inputActivities, channelMembers, mediaTabsData, _, inviteLinksCount, joinRequestsCount, availableReactions, threadData, threadPeer, stories, personalChannel, revenueState, tonRevenueState, webAppLocationAllowed, savedMuicProfileState, globalNotificationSettings -> Signal<(PeerView, PeerInfoTransition, MessageHistoryThreadData?, EnginePeer?), NoError> in
                      
                      
+diff --git a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
+index fbe2e1ac..17d634bc 100644
+--- a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
++++ b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
+@@ -420,6 +420,18 @@ private func actionItems<Context: AccountContextProtocol>(item: PeerInfoProfileH
+ 
+     }
+     
++    if let peer = item.peer, item.threadId == nil {
++        let peerIdText = LocalVisuals.peerIdText(peer.id)
++        let copyId = makeAction(text: "ID: \(peerIdText)", color: item.accentColor, image: theme.icons.profile_more, animation: .menu_copy, action: {
++            copyToClipboard(peerIdText)
++        })
++        if let index = items.firstIndex(where: { $0.destruct }) {
++            items.insert(copyId, at: index)
++        } else {
++            items.append(copyId)
++        }
++    }
++
+     let translationHidden: Bool
+     switch item.peerView.cachedData {
+     case let data as CachedUserData:
 diff --git a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift
 index 2205e2f7..bf5da452 100644
 --- a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift
@@ -2703,10 +2877,10 @@ index ef84fa6c..7b67d1a1 100644
      private init(_ peerId: PeerId, left: Bool, selected: Bool, selectedFromName: Bool, avatars: (any LoomPeerLookup)?, context: any AccountContextProtocol, account: Account? = nil, initialPeer: Peer? = nil, isBig: Bool = false, color: NSColor? = nil, playTwice: Bool = false, autoupdate: Bool = true) {
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift
 new file mode 100644
-index 00000000..d5b801be
+index 00000000..52ca21a5
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,249 @@
 +import Cocoa
 +import Postbox
 +import SwiftSignalKit
@@ -2824,7 +2998,7 @@ index 00000000..d5b801be
 +    }
 +
 +    /// A tall field for a pasted list.
-+    static func askList(_ window: Window, _ title: String, subtitle: String, limit: Int, apply: @escaping (String) -> Void) {
++    static func askList(_ window: Window, _ title: String, subtitle: String, value: String? = nil, limit: Int, apply: @escaping (String) -> Void) {
 +        let alert = NSAlert()
 +        alert.messageText = title
 +        alert.informativeText = subtitle
@@ -2833,6 +3007,7 @@ index 00000000..d5b801be
 +        scroll.borderType = .bezelBorder
 +        let view = LarpgramTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
 +        view.isRichText = false
++        view.string = value ?? ""
 +        view.isAutomaticLinkDetectionEnabled = false
 +        view.isAutomaticQuoteSubstitutionEnabled = false
 +        view.isAutomaticDashSubstitutionEnabled = false
@@ -2957,10 +3132,10 @@ index 00000000..d5b801be
 +}
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
 new file mode 100644
-index 00000000..843f32d2
+index 00000000..a5877d2f
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
-@@ -0,0 +1,958 @@
+@@ -0,0 +1,982 @@
 +import AppKit
 +import InAppSettings
 +import InputDataUI
@@ -3085,6 +3260,26 @@ index 00000000..843f32d2
 +            self.update { $0.isVerified = !$0.isVerified }
 +        case "ghost":
 +            self.update { $0.isGhost = $0.isGhost != true }
++        case "keepsDeleted" where LocalVisuals.shared.state(peerId: self.peerId).keepsDeleted != false:
++            LarpgramDialogs.confirm(self.window, LocalVisuals.forgetDeletedTitle, text: LocalVisuals.forgetDeletedText, button: "Выключить", isDestructive: true) {
++                self.update { $0.keepsDeleted = false }
++            }
++        case "keepsEdited" where LocalVisuals.shared.state(peerId: self.peerId).keepsEdited != false:
++            LarpgramDialogs.confirm(self.window, LocalVisuals.forgetEditedTitle, text: LocalVisuals.forgetEditedText, button: "Выключить", isDestructive: true) {
++                self.update { $0.keepsEdited = false }
++            }
++        case "keepsDeleted":
++            self.update { $0.keepsDeleted = true }
++        case "keepsEdited":
++            self.update { $0.keepsEdited = true }
++        case "hidesAds":
++            self.update { $0.hidesAds = $0.hidesAds != true }
++        case let id where id.hasPrefix("extra:"):
++            guard let extra = LocalVisuals.Extra(rawValue: String(id.dropFirst(6))) else { return }
++            self.update { $0.set(extra, !$0.has(extra)) }
++        case let id where id.hasPrefix("ghost:"):
++            guard let kind = LocalVisuals.GhostKind(rawValue: String(id.dropFirst(6))) else { return }
++            self.update { $0.setGhost(kind, ($0.ghostAllows ?? []).contains(kind.rawValue)) }
 +        case "badge":
 +            self.update { $0.showsBadge = $0.showsBadge == false }
 +        default:
@@ -3336,6 +3531,10 @@ index 00000000..843f32d2
 +            }
 +        case "clearHistory":
 +            LocalVisuals.shared.clearOperations(peerId: peerId)
++        case "filters":
++            LarpgramDialogs.askList(window, "Фильтр сообщений", subtitle: LocalVisuals.filtersSubtitle, value: state.filterWords?.joined(separator: "\n"), limit: 2000) { text in
++                self.update { $0.setFilters(text) }
++            }
 +        case "addLinks":
 +            LarpgramDialogs.askList(window, "Ссылки на NFT", subtitle: "Вставь сразу весь список, до \(LocalVisuals.maxLinks) штук", limit: 20000, apply: self.addGifts)
 +        case "giftCatalog":
@@ -3921,10 +4120,10 @@ index 00000000..843f32d2
 +}
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift
 new file mode 100644
-index 00000000..3824cab7
+index 00000000..6f7403dd
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,409 @@
 +import Foundation
 +import InAppSettings
 +import LoomCore
@@ -4226,8 +4425,29 @@ index 00000000..3824cab7
 +
 +        var ghost = LarpgramSection("ghost", header: "ПРИЗРАК")
 +        ghost.toggle("ghost", "Режим призрака", state.isGhost == true)
-+        ghost.footer = "Прочтение, «печатает», просмотры историй и онлайн не отправляются. Работает и с выключенным визуалом. Это уже не визуал: правила Telegram такое запрещают, за это могут ограничить аккаунт."
++        if state.isGhost == true {
++            let allows = Set(state.ghostAllows ?? [])
++            for (kind, title) in LocalVisuals.ghostTitles {
++                ghost.toggle("ghost:\(kind.rawValue)", title, !allows.contains(kind.rawValue))
++            }
++        }
++        ghost.footer = LocalVisuals.ghostFooter
 +        result.append(ghost)
++
++        var history = LarpgramSection("history", header: "ИСТОРИЯ")
++        history.toggle("keepsDeleted", "Сохранять удалённые сообщения", state.keepsDeleted != false)
++        history.toggle("keepsEdited", "Сохранять историю правок", state.keepsEdited != false)
++        history.toggle("hidesAds", "Скрыть рекламу в каналах", state.hidesAds == true)
++        history.footer = LocalVisuals.historyFooter
++        result.append(history)
++
++        var chats = LarpgramSection("chats", header: "ЧАТЫ")
++        chats.value("filters", "Фильтр сообщений", state.filterWords.map { "\($0.count)" } ?? "нет")
++        for extra in LocalVisuals.Extra.available {
++            chats.toggle("extra:\(extra.rawValue)", extra.title, state.has(extra))
++        }
++        chats.footer = LocalVisuals.extrasFooter
++        result.append(chats)
 +
 +        result.append(tabs)
 +
@@ -4798,6 +5018,38 @@ index 112118d6..1eb1e532 100644
          } else {
              tonBalance = .null
              tonBalanceUsd = .null
+diff --git a/packages/TelegramUtils/Sources/TelegramUtils/DateSelectorUtil.swift b/packages/TelegramUtils/Sources/TelegramUtils/DateSelectorUtil.swift
+index 707f7b29..75dc18cb 100644
+--- a/packages/TelegramUtils/Sources/TelegramUtils/DateSelectorUtil.swift
++++ b/packages/TelegramUtils/Sources/TelegramUtils/DateSelectorUtil.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import CalendarUtils
++import TelegramCore
+ import TelegramTheme
+ 
+ public struct DateSelectorUtil {
+@@ -12,7 +13,19 @@ public struct DateSelectorUtil {
+         return dateFormatter
+     }()
+     
+-    public static let chatDateFormatter: DateFormatter = {
++    public static var chatDateFormatter: DateFormatter {
++        return LocalVisuals.shared.has(.seconds) ? self.chatSecondsFormatter : self.chatMinutesFormatter
++    }
++
++    private static let chatSecondsFormatter: DateFormatter = {
++        let dateFormatter = DateFormatter()
++        dateFormatter.timeStyle = .medium
++        dateFormatter.dateStyle = .none
++        dateFormatter.timeZone = NSTimeZone.local
++        return dateFormatter
++    }()
++
++    private static let chatMinutesFormatter: DateFormatter = {
+         let dateFormatter = DateFormatter()
+         dateFormatter.timeStyle = .short
+         dateFormatter.dateStyle = .none
 diff --git a/packages/TelegramUtils/Sources/TelegramUtils/System.swift b/packages/TelegramUtils/Sources/TelegramUtils/System.swift
 index 4bf13859..e9272809 100644
 --- a/packages/TelegramUtils/Sources/TelegramUtils/System.swift
