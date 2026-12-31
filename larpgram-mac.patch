@@ -1,19 +1,11 @@
-diff --git a/Telegram-Mac/AppIcon.icon/Assets/Badge.svg b/Telegram-Mac/AppIcon.icon/Assets/Badge.svg
+diff --git a/Telegram-Mac/AppIcon.icon/Assets/Mask.svg b/Telegram-Mac/AppIcon.icon/Assets/Mask.svg
 new file mode 100644
-index 00000000..f42210fb
+index 00000000..4cf8a488
 --- /dev/null
-+++ b/Telegram-Mac/AppIcon.icon/Assets/Badge.svg
++++ b/Telegram-Mac/AppIcon.icon/Assets/Mask.svg
 @@ -0,0 +1,2 @@
 +<?xml version="1.0" encoding="UTF-8"?>
-+<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.7) translate(-256 -256)"><path d="M256 20C287.14 20.00 294.54 47.72 320.89 56.28C347.25 64.84 369.52 46.77 394.72 65.07C419.91 83.38 409.61 110.15 425.89 132.57C442.18 154.98 470.83 153.46 480.45 183.07C490.07 212.69 466.00 228.29 466.00 256.00C466.00 283.71 490.07 299.31 480.45 328.93C470.83 358.54 442.18 357.02 425.89 379.43C409.61 401.85 419.91 428.62 394.72 446.93C369.52 465.23 347.25 447.16 320.89 455.72C294.54 464.28 287.14 492.00 256.00 492.00C224.86 492.00 217.46 464.28 191.11 455.72C164.75 447.16 142.48 465.23 117.28 446.93C92.09 428.62 102.39 401.85 86.11 379.43C69.82 357.02 41.17 358.54 31.55 328.93C21.93 299.31 46.00 283.71 46.00 256.00C46.00 228.29 21.93 212.69 31.55 183.07C41.17 153.46 69.82 154.98 86.11 132.57C102.39 110.15 92.09 83.38 117.28 65.07C142.48 46.77 164.75 64.84 191.11 56.28C217.46 47.72 224.86 20.00 256.00 20.00Z" fill="#000000"/></g></svg>
-diff --git a/Telegram-Mac/AppIcon.icon/Assets/Check.svg b/Telegram-Mac/AppIcon.icon/Assets/Check.svg
-new file mode 100644
-index 00000000..2b800e73
---- /dev/null
-+++ b/Telegram-Mac/AppIcon.icon/Assets/Check.svg
-@@ -0,0 +1,2 @@
-+<?xml version="1.0" encoding="UTF-8"?>
-+<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.7) translate(-256 -256)"><path d="M166 264C166.00 264.00 230.00 326.00 230.00 326.00C230.00 326.00 350.00 200.00 350.00 200.00" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
++<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.06) translate(-512 -488)"><path fill="#FFFFFF" fill-rule="evenodd" d="M512 330C420 268 300 262 206 312C186 322 178 340 182 362C200 500 250 660 372 690C438 706 470 640 512 640C554 640 586 706 652 690C774 660 824 500 842 362C846 340 838 322 818 312C724 262 604 268 512 330Z M292 446C334 400 412 408 446 476C404 516 326 510 292 446Z M 732 446 C 690 400 612 408 578 476 C 620 516 698 510 732 446 Z"/></g></svg>
 diff --git a/Telegram-Mac/AppIcon.icon/Assets/Oval.svg b/Telegram-Mac/AppIcon.icon/Assets/Oval.svg
 deleted file mode 100644
 index c3e47858..00000000
@@ -43,50 +35,161 @@ index e475bcfd..00000000
 -</svg>
 \ No newline at end of file
 diff --git a/Telegram-Mac/AppIcon.icon/icon.json b/Telegram-Mac/AppIcon.icon/icon.json
-index b1143f63..41a5f6bb 100644
+index b1143f63..0a52cad6 100644
 --- a/Telegram-Mac/AppIcon.icon/icon.json
 +++ b/Telegram-Mac/AppIcon.icon/icon.json
-@@ -22,8 +22,8 @@
-             }
-           ],
-           "glass" : true,
+@@ -1,122 +1,42 @@
+ {
+-  "fill" : "system-light",
+-  "groups" : [
++  "fill": {
++    "linear-gradient": [
++      "srgb:0.18824,0.20000,0.24314,1.00000",
++      "srgb:0.05490,0.05882,0.07843,1.00000"
++    ]
++  },
++  "groups": [
+     {
+-      "blend-mode" : "normal",
+-      "blur-material" : 1,
+-      "layers" : [
++      "blur-material": null,
++      "layers": [
+         {
+-          "blend-mode-specializations" : [
+-            {
+-              "value" : "normal"
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : "normal"
+-            }
+-          ],
+-          "fill-specializations" : [
+-            {
+-              "appearance" : "dark",
+-              "value" : "automatic"
+-            }
+-          ],
+-          "glass" : true,
 -          "image-name" : "Plane.svg",
 -          "name" : "Plane",
-+          "image-name" : "Check.svg",
-+          "name" : "Check",
-           "position-specializations" : [
-             {
-               "idiom" : "watchOS",
-@@ -51,15 +51,15 @@
-             {
-               "value" : {
-                 "linear-gradient" : [
+-          "position-specializations" : [
+-            {
+-              "idiom" : "watchOS",
+-              "value" : {
+-                "scale" : 1.35,
+-                "translation-in-points" : [
+-                  0,
+-                  0
+-                ]
+-              }
+-            }
+-          ]
+-        },
+-        {
+-          "blend-mode-specializations" : [
+-            {
+-              "value" : "normal"
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : "normal"
+-            }
+-          ],
+-          "fill-specializations" : [
+-            {
+-              "value" : {
+-                "linear-gradient" : [
 -                  "display-p3:0.21569,0.68627,0.89020,1.00000",
 -                  "srgb:0.11373,0.57647,0.82353,1.00000"
-+                  "srgb:0.24706,0.87843,0.77255,1.00000",
-+                  "srgb:0.05882,0.63922,0.63922,1.00000"
-                 ]
-               }
-             },
-             {
-               "appearance" : "dark",
-               "value" : {
+-                ]
+-              }
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : {
 -                "automatic-gradient" : "srgb:0.00000,0.47843,1.00000,1.00000"
-+                "automatic-gradient" : "srgb:0.10000,0.72000,0.66000,1.00000"
-               }
-             }
-           ],
-@@ -73,8 +73,8 @@
-               "value" : false
-             }
-           ],
+-              }
+-            }
+-          ],
+-          "glass" : true,
+-          "hidden-specializations" : [
+-            {
+-              "value" : false
+-            },
+-            {
+-              "idiom" : "watchOS",
+-              "value" : false
+-            }
+-          ],
 -          "image-name" : "Oval.svg",
 -          "name" : "Oval",
-+          "image-name" : "Badge.svg",
-+          "name" : "Badge",
-           "position-specializations" : [
-             {
-               "idiom" : "watchOS",
+-          "position-specializations" : [
+-            {
+-              "idiom" : "watchOS",
+-              "value" : {
+-                "scale" : 2,
+-                "translation-in-points" : [
+-                  0,
+-                  0
+-                ]
+-              }
+-            }
+-          ]
+-        }
+-      ],
+-      "lighting" : "combined",
+-      "position-specializations" : [
+-        {
+-          "idiom" : "watchOS",
+-          "value" : {
+-            "scale" : 1,
+-            "translation-in-points" : [
+-              0,
+-              0
++          "fill": {
++            "linear-gradient": [
++              "srgb:1.00000,1.00000,1.00000,1.00000",
++              "srgb:0.76471,0.78824,0.83922,1.00000"
+             ]
+-          }
++          },
++          "glass": true,
++          "image-name": "Mask.svg",
++          "name": "Mask"
+         }
+       ],
+-      "shadow" : {
+-        "kind" : "layer-color",
+-        "opacity" : 1
++      "lighting": "combined",
++      "shadow": {
++        "kind": "neutral",
++        "opacity": 0.6
+       },
+-      "specular" : true,
+-      "translucency" : {
+-        "enabled" : false,
+-        "value" : 1
++      "specular": true,
++      "translucency": {
++        "enabled": false,
++        "value": 0.5
+       }
+     }
+   ],
+-  "supported-platforms" : {
+-    "circles" : [
++  "supported-platforms": {
++    "circles": [
+       "watchOS"
+     ],
+-    "squares" : "shared"
++    "squares": "shared"
+   }
+ }
+\ No newline at end of file
 diff --git a/Telegram-Mac/Base.lproj/MainMenu.xib b/Telegram-Mac/Base.lproj/MainMenu.xib
 index fc421f1a..d5ea2730 100644
 --- a/Telegram-Mac/Base.lproj/MainMenu.xib
@@ -189,21 +292,38 @@ index 92b3faac..0fd173c1 100644
  
  TYPE = -D'STABLE'
 diff --git a/Telegram-Mac/Telegram-Mac.entitlements b/Telegram-Mac/Telegram-Mac.entitlements
-index f266d59c..f0c30c5c 100644
+index f266d59c..a785d06e 100644
 --- a/Telegram-Mac/Telegram-Mac.entitlements
 +++ b/Telegram-Mac/Telegram-Mac.entitlements
-@@ -4,11 +4,6 @@
+@@ -3,17 +3,22 @@
+ <plist version="1.0">
  <dict>
  	<key>com.apple.security.app-sandbox</key>
- 	<false/>
+-	<false/>
 -	<key>com.apple.security.application-groups</key>
 -	<array>
 -		<string>6N38VWS5BX.ru.keepcoder.Telegram</string>
 -		<string>6N38VWS5BX.ru.keepcoder.Telegram.TelegramShare</string>
 -	</array>
++	<true/>
  	<key>com.apple.security.device.audio-input</key>
  	<true/>
  	<key>com.apple.security.device.camera</key>
+ 	<true/>
+ 	<key>com.apple.security.personal-information.location</key>
+ 	<true/>
++	<key>com.apple.security.network.client</key>
++	<true/>
++	<key>com.apple.security.network.server</key>
++	<true/>
++	<key>com.apple.security.files.downloads.read-write</key>
++	<true/>
++	<key>com.apple.security.files.user-selected.read-write</key>
++	<true/>
++	<key>com.apple.security.files.bookmarks.app-scope</key>
++	<true/>
+ </dict>
+ </plist>
 diff --git a/Telegram-Mac/account/AccountManagerSetup.swift b/Telegram-Mac/account/AccountManagerSetup.swift
 index 1e156e2a..c62ab2e9 100644
 --- a/Telegram-Mac/account/AccountManagerSetup.swift
@@ -225,6 +345,19 @@ index 1e156e2a..c62ab2e9 100644
      let owner = PasscodeEnvironment.shared.isMainApp
      AppEncryptionParameters.setDeviceKeyProvider({ rootPath, create in
          return readDatabaseDeviceKey(rootPath: rootPath, create: create && owner)
+diff --git a/Telegram-Mac/account/DockControl.swift b/Telegram-Mac/account/DockControl.swift
+index d774919e..b05ba34e 100644
+--- a/Telegram-Mac/account/DockControl.swift
++++ b/Telegram-Mac/account/DockControl.swift
+@@ -84,7 +84,7 @@ final class DockControl {
+                 Dock.setCustomAppIcon(path: nil)
+                 return
+             }
+-            if let icon = icons.icons.first(where: { $0.file.fileName == selected }) {
++            if let icon = icons.icons.first(where: { DockSettings.name(serverName: $0.file.fileName) == selected }) {
+                 let resource = self.engine.account.postbox.mediaBox.resourceData(icon.file.resource) |> filter { $0.complete } |> take(1) |> deliverOnMainQueue
+                 self.applyResource.set(resource.start(next: { resource in
+                     Dock.setCustomAppIcon(path: resource.storagePath)
 diff --git a/Telegram-Mac/app/ApplicationContext.swift b/Telegram-Mac/app/ApplicationContext.swift
 index 4b12b865..b0d6999c 100644
 --- a/Telegram-Mac/app/ApplicationContext.swift
@@ -336,6 +469,25 @@ index be4b1dce..ecf4a2de 100644
      let standard: @convention(block) (AnyObject) -> UserDefaults = { _ in defaults }
      if let method = class_getClassMethod(UserDefaults.self, #selector(getter: UserDefaults.standard)) {
          method_setImplementation(method, imp_implementationWithBlock(standard))
+diff --git a/Telegram-Mac/container-migration.plist b/Telegram-Mac/container-migration.plist
+new file mode 100644
+index 00000000..7276aa6f
+--- /dev/null
++++ b/Telegram-Mac/container-migration.plist
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>Move</key>
++	<array>
++		<string>${ApplicationSupport}/Larpgram</string>
++		<string>${ApplicationSupport}/Larpgram Loom Screens</string>
++		<string>${ApplicationSupport}/Larpgram Loom Customizations</string>
++		<string>${ApplicationSupport}/org.larpgram.mac</string>
++	</array>
++</dict>
++</plist>
 diff --git a/Telegram-Mac/de.lproj/MainMenu.strings b/Telegram-Mac/de.lproj/MainMenu.strings
 index 9155c7371b6cfc39acb704cbd4a7f7f1599f4baa..dba10c4b15e8480888d3f37cb7882f2442aba310 100644
 GIT binary patch
@@ -1059,10 +1211,42 @@ index 5be6825e..6cc3ef7e 100644
  
  private func makeUpdateDriver(_ source: UpdaterSource) -> ExternalUpdateDriver {
 diff --git a/Telegram.xcodeproj/project.pbxproj b/Telegram.xcodeproj/project.pbxproj
-index 0305a879..748f5368 100644
+index 0305a879..1b6c8679 100644
 --- a/Telegram.xcodeproj/project.pbxproj
 +++ b/Telegram.xcodeproj/project.pbxproj
-@@ -5472,7 +5472,7 @@
+@@ -7,6 +7,7 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		AA17C0DE0000000000000002 /* container-migration.plist in Resources */ = {isa = PBXBuildFile; fileRef = AA17C0DE0000000000000001 /* container-migration.plist */; };
+ 		E3EADDEC0A52A07998191E2D /* Strings+Telegram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B3F54F3045B13DBA368734 /* Strings+Telegram.swift */; };
+ 		0E9AB5271F8765B7E7B81642 /* Strings+TelegramShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82A17B8507D316DA8DA33A01 /* Strings+TelegramShare.swift */; };
+ 		D3981A001344283544000001 = {isa = PBXBuildFile; fileRef = D3981A001344283544000002; };
+@@ -955,6 +956,7 @@
+ /* End PBXCopyFilesBuildPhase section */
+ 
+ /* Begin PBXFileReference section */
++		AA17C0DE0000000000000001 /* container-migration.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "container-migration.plist"; sourceTree = "<group>"; };
+ 		49B3F54F3045B13DBA368734 /* Strings+Telegram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Strings+Telegram.swift"; sourceTree = "<group>"; };
+ 		82A17B8507D316DA8DA33A01 /* Strings+TelegramShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Strings+TelegramShare.swift"; sourceTree = "<group>"; };
+ 		D3981A001344283544000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = packages/PasscodeUI/Sources/PasscodeUI/DeviceKeyRecovery.swift; sourceTree = SOURCE_ROOT; };
+@@ -3550,6 +3552,7 @@
+ 			children = (
+ 				D098C71F1D7E175A007784E4 /* Info.plist */,
+ 				D098C7381D7E1A62007784E4 /* Telegram-Mac.entitlements */,
++				AA17C0DE0000000000000001 /* container-migration.plist */,
+ 				D00CA6502281BB0900FFACAD /* Telegram-Sandbox.entitlements */,
+ 				D098C71C1D7E175A007784E4 /* MainMenu.xib */,
+ 				C253A9721D92F9F100CDC850 /* Localizable.strings */,
+@@ -4540,6 +4543,7 @@
+ 			buildActionMask = 2147483647;
+ 			files = (
+ 				27F674182976EC430014DCB9 /* duck_empty.tgs in Resources */,
++				AA17C0DE0000000000000002 /* container-migration.plist in Resources */,
+ 				270FD5822C3D5D1C000070E6 /* star_currency_part_new.tgs in Resources */,
+ 				27672EB026F8D62A00297DB4 /* 2.m4a in Resources */,
+ 				274952872AA48A7200499498 /* menu_lighting.tgs in Resources */,
+@@ -5472,7 +5476,7 @@
  				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
  				GCC_WARN_UNUSED_FUNCTION = YES;
  				GCC_WARN_UNUSED_VARIABLE = YES;
@@ -1071,7 +1255,7 @@ index 0305a879..748f5368 100644
  				MTL_ENABLE_DEBUG_INFO = NO;
  				SDKROOT = macosx;
  				SWIFT_COMPILATION_MODE = wholemodule;
-@@ -5493,13 +5493,13 @@
+@@ -5493,13 +5497,13 @@
  				CLANG_WARN_INT_CONVERSION = NO;
  				CLANG_WARN_SUSPICIOUS_MOVE = NO;
  				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
@@ -1087,7 +1271,7 @@ index 0305a879..748f5368 100644
  				ENABLE_BITCODE = NO;
  				ENABLE_DEBUG_DYLIB = YES;
  				ENABLE_HARDENED_RUNTIME = NO;
-@@ -5537,7 +5537,7 @@
+@@ -5537,7 +5541,7 @@
  					"$(PROJECT_DIR)/core-xprojects/dav1d/build/dav1d/lib",
  					"$(PROJECT_DIR)/core-xprojects/tde2e/build/tde2e/lib",
  				);
@@ -1096,7 +1280,7 @@ index 0305a879..748f5368 100644
  				MARKETING_VERSION = 13.5.0;
  				ONLY_ACTIVE_ARCH = NO;
  				OTHER_CODE_SIGN_FLAGS = "";
-@@ -5550,8 +5550,9 @@
+@@ -5550,8 +5554,9 @@
  					"-no_exported_symbols",
  				);
  				OTHER_SWIFT_FLAGS = "$(inherited)";
@@ -1108,7 +1292,7 @@ index 0305a879..748f5368 100644
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				STRINGS_FILE_OUTPUT_ENCODING = binary;
  				SWIFT_ACTIVE_COMPILATION_CONDITIONS = PRODUCTION;
-@@ -5575,7 +5576,7 @@
+@@ -5575,7 +5580,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				CURRENT_PROJECT_VERSION = 278481;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1117,7 +1301,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = YES;
  				ENABLE_HARDENED_RUNTIME = NO;
  				FRAMEWORK_SEARCH_PATHS = "";
-@@ -5598,13 +5599,13 @@
+@@ -5598,13 +5603,13 @@
  					"$(PROJECT_DIR)/core-xprojects/libwebp/build/libwebp/lib",
  					"$(PROJECT_DIR)/core-xprojects/dav1d/build/dav1d/lib",
  				);
@@ -1133,7 +1317,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = NO;
-@@ -5628,7 +5629,7 @@
+@@ -5628,7 +5633,7 @@
  				CURRENT_PROJECT_VERSION = 278481;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1142,7 +1326,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = YES;
  				ENABLE_HARDENED_RUNTIME = NO;
  				FRAMEWORK_SEARCH_PATHS = "";
-@@ -5651,7 +5652,7 @@
+@@ -5651,7 +5656,7 @@
  					"$(PROJECT_DIR)/core-xprojects/libwebp/build/libwebp/lib",
  					"$(PROJECT_DIR)/core-xprojects/dav1d/build/dav1d/lib",
  				);
@@ -1151,7 +1335,7 @@ index 0305a879..748f5368 100644
  				MARKETING_VERSION = 13.5.0;
  				ONLY_ACTIVE_ARCH = NO;
  				OTHER_CODE_SIGN_FLAGS = "";
-@@ -5661,7 +5662,7 @@
+@@ -5661,7 +5666,7 @@
  				);
  				OTHER_SWIFT_FLAGS = "$(inherited)";
  				"OTHER_SWIFT_FLAGS[arch=*]" = "";
@@ -1160,7 +1344,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = NO;
-@@ -5711,7 +5712,7 @@
+@@ -5711,7 +5716,7 @@
  				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
  				GCC_WARN_UNUSED_FUNCTION = YES;
  				GCC_WARN_UNUSED_VARIABLE = YES;
@@ -1169,7 +1353,7 @@ index 0305a879..748f5368 100644
  				MTL_ENABLE_DEBUG_INFO = NO;
  				ONLY_ACTIVE_ARCH = YES;
  				SDKROOT = macosx;
-@@ -5742,7 +5743,7 @@
+@@ -5742,7 +5747,7 @@
  				CURRENT_PROJECT_VERSION = 278481;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1178,7 +1362,7 @@ index 0305a879..748f5368 100644
  				ENABLE_BITCODE = NO;
  				ENABLE_DEBUG_DYLIB = YES;
  				ENABLE_HARDENED_RUNTIME = NO;
-@@ -5780,7 +5781,7 @@
+@@ -5780,7 +5785,7 @@
  					"$(PROJECT_DIR)/core-xprojects/dav1d/build/dav1d/lib",
  					"$(PROJECT_DIR)/core-xprojects/tde2e/build/tde2e/lib",
  				);
@@ -1187,7 +1371,7 @@ index 0305a879..748f5368 100644
  				MARKETING_VERSION = 13.5.0;
  				ONLY_ACTIVE_ARCH = YES;
  				OTHER_CODE_SIGN_FLAGS = "";
-@@ -5791,8 +5792,9 @@
+@@ -5791,8 +5796,9 @@
  					"-ObjC",
  				);
  				OTHER_SWIFT_FLAGS = "$(inherited)";
@@ -1199,7 +1383,7 @@ index 0305a879..748f5368 100644
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
  				SWIFT_COMPILATION_MODE = singlefile;
-@@ -5813,7 +5815,7 @@
+@@ -5813,7 +5819,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1208,7 +1392,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = NO;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -5823,9 +5825,9 @@
+@@ -5823,9 +5829,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1220,7 +1404,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -5844,7 +5846,7 @@
+@@ -5844,7 +5850,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1229,7 +1413,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -5854,9 +5856,9 @@
+@@ -5854,9 +5860,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1241,7 +1425,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -5875,7 +5877,7 @@
+@@ -5875,7 +5881,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1250,7 +1434,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -5885,9 +5887,9 @@
+@@ -5885,9 +5891,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1262,7 +1446,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -5906,7 +5908,7 @@
+@@ -5906,7 +5912,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1271,7 +1455,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = NO;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -5916,9 +5918,9 @@
+@@ -5916,9 +5922,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1283,7 +1467,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -5938,7 +5940,7 @@
+@@ -5938,7 +5944,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1292,7 +1476,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = NO;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -5948,13 +5950,13 @@
+@@ -5948,13 +5954,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1308,7 +1492,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -5975,7 +5977,7 @@
+@@ -5975,7 +5981,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1317,7 +1501,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -5985,13 +5987,13 @@
+@@ -5985,13 +5991,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1333,7 +1517,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6012,7 +6014,7 @@
+@@ -6012,7 +6018,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1342,7 +1526,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6022,13 +6024,13 @@
+@@ -6022,13 +6028,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1358,7 +1542,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6049,7 +6051,7 @@
+@@ -6049,7 +6055,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1367,7 +1551,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = NO;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6059,13 +6061,13 @@
+@@ -6059,13 +6065,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1383,7 +1567,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6085,7 +6087,7 @@
+@@ -6085,7 +6091,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1392,7 +1576,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6096,9 +6098,9 @@
+@@ -6096,9 +6102,9 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1404,7 +1588,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6117,7 +6119,7 @@
+@@ -6117,7 +6123,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1413,7 +1597,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6128,9 +6130,9 @@
+@@ -6128,9 +6134,9 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1425,7 +1609,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6149,7 +6151,7 @@
+@@ -6149,7 +6155,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1434,7 +1618,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6160,9 +6162,9 @@
+@@ -6160,9 +6166,9 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1446,7 +1630,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6181,7 +6183,7 @@
+@@ -6181,7 +6187,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1455,7 +1639,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6192,9 +6194,9 @@
+@@ -6192,9 +6198,9 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1467,7 +1651,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6213,7 +6215,7 @@
+@@ -6213,7 +6219,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1476,7 +1660,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6223,9 +6225,9 @@
+@@ -6223,9 +6229,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1488,7 +1672,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6244,7 +6246,7 @@
+@@ -6244,7 +6250,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1497,7 +1681,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6254,9 +6256,9 @@
+@@ -6254,9 +6260,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1509,7 +1693,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6276,7 +6278,7 @@
+@@ -6276,7 +6282,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1518,7 +1702,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6286,9 +6288,9 @@
+@@ -6286,9 +6292,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1530,7 +1714,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6308,7 +6310,7 @@
+@@ -6308,7 +6314,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1539,7 +1723,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6318,9 +6320,9 @@
+@@ -6318,9 +6324,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1551,7 +1735,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6340,7 +6342,7 @@
+@@ -6340,7 +6346,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1560,7 +1744,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6351,13 +6353,13 @@
+@@ -6351,13 +6357,13 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1576,7 +1760,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6378,7 +6380,7 @@
+@@ -6378,7 +6384,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1585,7 +1769,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6389,13 +6391,13 @@
+@@ -6389,13 +6395,13 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1601,7 +1785,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6416,7 +6418,7 @@
+@@ -6416,7 +6422,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1610,7 +1794,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6427,13 +6429,13 @@
+@@ -6427,13 +6433,13 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1626,7 +1810,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6454,7 +6456,7 @@
+@@ -6454,7 +6460,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1635,7 +1819,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6465,13 +6467,13 @@
+@@ -6465,13 +6471,13 @@
  					"@executable_path/../../../../Frameworks",
  					"@executable_path/../../../../../../../Frameworks",
  				);
@@ -1651,7 +1835,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6492,7 +6494,7 @@
+@@ -6492,7 +6498,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1660,7 +1844,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6502,13 +6504,13 @@
+@@ -6502,13 +6508,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1676,7 +1860,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6529,7 +6531,7 @@
+@@ -6529,7 +6535,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1685,7 +1869,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6539,13 +6541,13 @@
+@@ -6539,13 +6545,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1701,7 +1885,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6567,7 +6569,7 @@
+@@ -6567,7 +6573,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1710,7 +1894,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6577,13 +6579,13 @@
+@@ -6577,13 +6583,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1726,7 +1910,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6605,7 +6607,7 @@
+@@ -6605,7 +6611,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1735,7 +1919,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6615,13 +6617,13 @@
+@@ -6615,13 +6621,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1751,7 +1935,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6638,12 +6640,12 @@
+@@ -6638,12 +6644,12 @@
  				CODE_SIGN_IDENTITY = "Apple Development";
  				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
  				CODE_SIGN_STYLE = Automatic;
@@ -1767,7 +1951,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				SKIP_INSTALL = YES;
  				VALID_ARCHS = "arm64 x86_64";
-@@ -6658,12 +6660,12 @@
+@@ -6658,12 +6664,12 @@
  			buildSettings = {
  				CODE_SIGNING_ALLOWED = NO;
  				CODE_SIGN_STYLE = Automatic;
@@ -1783,7 +1967,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				SKIP_INSTALL = YES;
  				VALID_ARCHS = "arm64 x86_64";
-@@ -6684,7 +6686,7 @@
+@@ -6684,7 +6690,7 @@
  				CODE_SIGN_STYLE = Automatic;
  				COMBINE_HIDPI_IMAGES = YES;
  				DEBUG_INFORMATION_FORMAT = dwarf;
@@ -1792,7 +1976,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = 0;
-@@ -6694,9 +6696,9 @@
+@@ -6694,9 +6700,9 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1804,7 +1988,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6717,7 +6719,7 @@
+@@ -6717,7 +6723,7 @@
  				COMBINE_HIDPI_IMAGES = YES;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -1813,7 +1997,7 @@ index 0305a879..748f5368 100644
  				ENABLE_DEBUG_DYLIB = NO;
  				ENABLE_HARDENED_RUNTIME = YES;
  				GCC_OPTIMIZATION_LEVEL = s;
-@@ -6727,13 +6729,13 @@
+@@ -6727,13 +6733,13 @@
  					"@executable_path/../Frameworks",
  					"@executable_path/../../../../Frameworks",
  				);
@@ -1829,7 +2013,7 @@ index 0305a879..748f5368 100644
  				PRODUCT_NAME = "$(TARGET_NAME)";
  				PROVISIONING_PROFILE_SPECIFIER = "";
  				SKIP_INSTALL = YES;
-@@ -6751,12 +6753,12 @@
+@@ -6751,12 +6757,12 @@
  				CODE_SIGN_ENTITLEMENTS = "Telegram-Mac/DocumentFastService/DocumentFastService.entitlements";
  				ENABLE_DEBUG_DYLIB = NO;
  				VALID_ARCHS = "arm64 x86_64";
@@ -1845,7 +2029,7 @@ index 0305a879..748f5368 100644
  				GCC_OPTIMIZATION_LEVEL = 0;
  				DEBUG_INFORMATION_FORMAT = dwarf;
  				CODE_SIGN_STYLE = Automatic;
-@@ -6783,12 +6785,12 @@
+@@ -6783,12 +6789,12 @@
  				CODE_SIGN_ENTITLEMENTS = "Telegram-Mac/DocumentRecognitionService/DocumentRecognitionService.entitlements";
  				ENABLE_DEBUG_DYLIB = NO;
  				VALID_ARCHS = "arm64 x86_64";
@@ -1861,7 +2045,7 @@ index 0305a879..748f5368 100644
  				GCC_OPTIMIZATION_LEVEL = 0;
  				DEBUG_INFORMATION_FORMAT = dwarf;
  				CODE_SIGN_STYLE = Automatic;
-@@ -6815,12 +6817,12 @@
+@@ -6815,12 +6821,12 @@
  				CODE_SIGN_ENTITLEMENTS = "Telegram-Mac/DocumentFastService/DocumentFastService.entitlements";
  				ENABLE_DEBUG_DYLIB = NO;
  				VALID_ARCHS = "arm64 x86_64";
@@ -1877,7 +2061,7 @@ index 0305a879..748f5368 100644
  				GCC_OPTIMIZATION_LEVEL = s;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-@@ -6853,12 +6855,12 @@
+@@ -6853,12 +6859,12 @@
  				CODE_SIGN_ENTITLEMENTS = "Telegram-Mac/DocumentRecognitionService/DocumentRecognitionService.entitlements";
  				ENABLE_DEBUG_DYLIB = NO;
  				VALID_ARCHS = "arm64 x86_64";
@@ -1893,7 +2077,7 @@ index 0305a879..748f5368 100644
  				GCC_OPTIMIZATION_LEVEL = s;
  				DEAD_CODE_STRIPPING = YES;
  				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-@@ -6891,7 +6893,7 @@
+@@ -6891,7 +6897,7 @@
  			"CODE_SIGN_ENTITLEMENTS" = "Telegram-Mac/CallsMediaHelper/CallsMediaHelper.entitlements";
  			"CODE_SIGN_IDENTITY" = "Apple Development";
  			"CODE_SIGN_STYLE" = "Automatic";
@@ -1902,7 +2086,7 @@ index 0305a879..748f5368 100644
  			"ENABLE_HARDENED_RUNTIME" = "YES";
  			"ENABLE_DEBUG_DYLIB" = "NO";
  			"CLANG_ENABLE_OBJC_ARC" = "YES";
-@@ -6919,7 +6921,7 @@
+@@ -6919,7 +6925,7 @@
  				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "";
  				"PROVISIONING_PROFILE_SPECIFIER" = "";
  			"CODE_SIGN_STYLE" = "Automatic";
@@ -2687,6 +2871,18 @@ index 28457194..43783357 100644
                      sender: senderPeer,
                      saverId: saverId,
                      canTransferDate: canTransferDate,
+diff --git a/packages/DataUsageUI/Sources/DataUsageUI/DataAndStorageLoomLibrary.swift b/packages/DataUsageUI/Sources/DataUsageUI/DataAndStorageLoomLibrary.swift
+index 0841838a..3f8ec81f 100644
+--- a/packages/DataUsageUI/Sources/DataUsageUI/DataAndStorageLoomLibrary.swift
++++ b/packages/DataUsageUI/Sources/DataUsageUI/DataAndStorageLoomLibrary.swift
+@@ -226,6 +226,7 @@ enum DataAndStorageLoomLibrary {
+         }
+         libraries.implementAction("dataStorage.selectFolder") { _, _ in
+             FeatureFilePanelsHooks.selectFolder(for: context.window, completion: { path in
++                DownloadFolderAccess.remember(path)
+                 updateSettings { $0.withUpdatedDownloadFolder(path) }
+             })
+         }
 diff --git a/packages/DustLayer/Package.swift b/packages/DustLayer/Package.swift
 index 17a9efe8..366c079c 100644
 --- a/packages/DustLayer/Package.swift
@@ -2704,6 +2900,67 @@ index 17a9efe8..366c079c 100644
          .testTarget(name: "DustLayerTests", dependencies: ["DustLayer"])
      ]
  )
+diff --git a/packages/InAppSettings/Sources/InAppSettings/DockSettings.swift b/packages/InAppSettings/Sources/InAppSettings/DockSettings.swift
+index b0adc1e6..ea8aadfa 100644
+--- a/packages/InAppSettings/Sources/InAppSettings/DockSettings.swift
++++ b/packages/InAppSettings/Sources/InAppSettings/DockSettings.swift
+@@ -18,6 +18,15 @@ public class DockSettings: Codable, ValueEquatable {
+         return DockSettings(iconSelected: nil)
+     }
+     
++    /// "Default.icns" stands for the icon of the mod. The server keeps Telegram's own icon under that name, so here it has another one.
++    public static let modIconName = "Default.icns"
++    public static let telegramIconName = "Telegram.icns"
++
++    /// The name under which the icon from the server's list is shown and remembered.
++    public static func name(serverName: String?) -> String? {
++        return serverName == self.modIconName ? self.telegramIconName : serverName
++    }
++
+     init(iconSelected: String?) {
+         self.iconSelected = iconSelected
+     }
+diff --git a/packages/InAppSettings/Sources/InAppSettings/DownloadFolderAccess.swift b/packages/InAppSettings/Sources/InAppSettings/DownloadFolderAccess.swift
+new file mode 100644
+index 00000000..d5a817bc
+--- /dev/null
++++ b/packages/InAppSettings/Sources/InAppSettings/DownloadFolderAccess.swift
+@@ -0,0 +1,35 @@
++import Foundation
++
++/// In the sandbox a folder picked by the user stays open only until the app quits. A bookmark keeps it open later too.
++public enum DownloadFolderAccess {
++    private static let key = "larpgram.downloadFolderBookmark"
++    private static let lock = NSLock()
++    private static var opened: URL?
++
++    /// Call it right after the user has picked the folder.
++    public static func remember(_ path: String) {
++        let bookmark = try? URL(fileURLWithPath: path, isDirectory: true).bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        self.opened?.stopAccessingSecurityScopedResource()
++        self.opened = nil
++        UserDefaults.standard.set(bookmark, forKey: self.key)
++    }
++
++    /// The folder itself, or Downloads when it cannot be written to.
++    public static func usable(_ path: String) -> String {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        if FileManager.default.isWritableFile(atPath: path) {
++            return path
++        }
++        var stale = false
++        if self.opened == nil, let bookmark = UserDefaults.standard.data(forKey: self.key), let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale), url.startAccessingSecurityScopedResource() {
++            self.opened = url
++        }
++        if FileManager.default.isWritableFile(atPath: path) {
++            return path
++        }
++        return AutomaticMediaDownloadSettings.defaultSettings.downloadFolder
++    }
++}
 diff --git a/packages/LoomCompilerXPC/Sources/LoomCompilerXPC/LoomCompilerXPCProtocol.swift b/packages/LoomCompilerXPC/Sources/LoomCompilerXPC/LoomCompilerXPCProtocol.swift
 index 51221812..ec16b870 100644
 --- a/packages/LoomCompilerXPC/Sources/LoomCompilerXPC/LoomCompilerXPCProtocol.swift
@@ -2771,20 +3028,51 @@ index 5c48c729..b13c6a0d 100644
      public static let gifPanel = library("gifPanel")
      public static let giftCrafting = library("giftCrafting")
      public static let giftLink = library("giftLink")
+diff --git a/packages/MediaFileSaving/Sources/MediaFileSaving/DownloadedFilePaths.swift b/packages/MediaFileSaving/Sources/MediaFileSaving/DownloadedFilePaths.swift
+index 4009682c..4cfd5746 100644
+--- a/packages/MediaFileSaving/Sources/MediaFileSaving/DownloadedFilePaths.swift
++++ b/packages/MediaFileSaving/Sources/MediaFileSaving/DownloadedFilePaths.swift
+@@ -113,15 +113,16 @@ public func copyToDownloads(_ file: TelegramMediaFile, postbox: Postbox, saveAny
+ public func downloadFilePath(_ file: TelegramMediaFile, _ postbox: Postbox) -> Signal<(String, String)?, NoError> {
+     return combineLatest(postbox.mediaBox.resourceData(file.resource), automaticDownloadSettings(postbox: postbox)) |> take(1) |> mapToSignal { data, settings -> Signal< (String, String)?, NoError> in
+         if data.complete {
++            let folder = DownloadFolderAccess.usable(settings.downloadFolder)
+             let fileName = (file.fileName ?? data.storagePath.nsstring.lastPathComponent).fixedFileName
+             var ext = fileName.nsstring.pathExtension
+             if ext.isEmpty {
+                 ext = fileExt(file.mimeType) ?? ""
+             }
+             if !ext.isEmpty {
+-                return .single((data.storagePath, "\(settings.downloadFolder)/\(fileName.nsstring.deletingPathExtension).\(ext)"))
++                return .single((data.storagePath, "\(folder)/\(fileName.nsstring.deletingPathExtension).\(ext)"))
+             } else {
+-                return .single((data.storagePath, "\(settings.downloadFolder)/\(fileName.nsstring.deletingPathExtension)"))
++                return .single((data.storagePath, "\(folder)/\(fileName.nsstring.deletingPathExtension)"))
+             }
+         } else {
+             return .single(nil)
 diff --git a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoController.swift b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoController.swift
-index 3ed6034c..4adc07f1 100644
+index 3ed6034c..e77f9ca5 100644
 --- a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoController.swift
 +++ b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoController.swift
-@@ -1796,7 +1796,7 @@ public class PeerInfoController<Context: AccountContextProtocol>: EditableViewCo
+@@ -1627,6 +1627,7 @@ public class PeerInfoController<Context: AccountContextProtocol>: EditableViewCo
+     private var _rightBar: BarView!
+ 
+     public override func viewDidLoad() -> Void {
++        LocalVisualsHub.shared.profileOpened(account: context.account, peerId: peerId)
+ 
+         if let environment = (context as? LoomUIContextProviding)?.loomUI {
+             genericView.attachLoomPage(environment: environment, account: context)
+@@ -1796,7 +1797,7 @@ public class PeerInfoController<Context: AccountContextProtocol>: EditableViewCo
          
          let personalChannelSignal: Signal<UserInfoPersonalChannel?, NoError>
          if peerId.namespace == Namespaces.Peer.CloudUser {
 -            personalChannelSignal = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.PersonalChannel(id: peerId)) |> mapToSignal { value in
-+            personalChannelSignal = LocalVisuals.shared.shownChannel(context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.PersonalChannel(id: peerId)), peerId: peerId, accountPeerId: context.account.peerId) |> mapToSignal { value in
++            personalChannelSignal = LocalVisuals.shared.shownChannel(context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.PersonalChannel(id: peerId)), peerId: peerId, account: context.account) |> mapToSignal { value in
                  switch value {
                  case let .known(channel):
                      if let channel = channel {
-@@ -1904,7 +1904,7 @@ public class PeerInfoController<Context: AccountContextProtocol>: EditableViewCo
+@@ -1904,7 +1905,7 @@ public class PeerInfoController<Context: AccountContextProtocol>: EditableViewCo
              
              
              
@@ -2794,14 +3082,15 @@ index 3ed6034c..4adc07f1 100644
                      
                      
 diff --git a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
-index fbe2e1ac..17d634bc 100644
+index fbe2e1ac..625c90cc 100644
 --- a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
 +++ b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoProfileHeader.swift
-@@ -420,6 +420,18 @@ private func actionItems<Context: AccountContextProtocol>(item: PeerInfoProfileH
+@@ -420,6 +420,19 @@ private func actionItems<Context: AccountContextProtocol>(item: PeerInfoProfileH
  
      }
      
-+    if let peer = item.peer, item.threadId == nil {
++    // The own profile has no buttons, so its header leaves no room for one.
++    if let peer = item.peer, item.threadId == nil, peer.id != item.context.peerId {
 +        let peerIdText = LocalVisuals.peerIdText(peer.id)
 +        let copyId = makeAction(text: "ID: \(peerIdText)", color: item.accentColor, image: theme.icons.profile_more, animation: .menu_copy, action: {
 +            copyToClipboard(peerIdText)
@@ -2816,6 +3105,74 @@ index fbe2e1ac..17d634bc 100644
      let translationHidden: Bool
      switch item.peerView.cachedData {
      case let data as CachedUserData:
+@@ -1343,6 +1356,8 @@ func expandedPhotoFade(sharp: Bool) -> CAGradientLayer {
+ private final class NameBadges {
+     var statusControl: PremiumStatusControl?
+     var leftStatusControl: PremiumStatusControl?
++    /// The badge of the mod, left of another mark: profiles have room for both.
++    private var modBadge: (fileId: Int64, view: InlineStickerView)?
+     private let leftBadge = View(frame: .zero)
+     private let rightBadge = View(frame: .zero)
+     private weak var displayedItem: HostedRowItem?
+@@ -1372,14 +1387,14 @@ private final class NameBadges {
+     }
+ 
+     func badgeWidth(scale: CGFloat) -> CGFloat {
+-        return ((leftStatusControl.map { $0.frame.width + 2 } ?? 0) + (rightSize.width > 0 ? rightSize.width + 5 : 0)) * scale
++        return ((leftSize.width > 0 ? leftSize.width + 2 : 0) + (rightSize.width > 0 ? rightSize.width + 5 : 0)) * scale
+     }
+ 
+     func update<Context: AccountContextProtocol>(_ item: PeerInfoProfileHeader<Context>, animated: Bool) {
+         displayedItem = item
+         let currentTheme = ObjectIdentifier(theme)
+         let samePeer = item.peer.map { badgePeer?.isEqual($0) == true } ?? (badgePeer == nil)
+-        guard !samePeer || badgeTheme != currentTheme || badgeColor != item.accentColor || badgeStateText != item.stateText || hidesEmojiStatus != item.hideEmojiStatus else { return }
++        guard !samePeer || badgeTheme != currentTheme || badgeColor != item.accentColor || badgeStateText != item.stateText || hidesEmojiStatus != item.hideEmojiStatus || modBadge?.fileId != item.peer?.secondBadgeFileId else { return }
+         badgeTheme = currentTheme
+         badgePeer = item.peer
+         badgeColor = item.accentColor
+@@ -1429,6 +1444,18 @@ private final class NameBadges {
+             self.leftStatusControl = nil
+         }
+ 
++        let modFileId = leftStatusControl == nil ? nil : item.peer?.secondBadgeFileId
++        if modBadge?.fileId != modFileId {
++            modBadge?.view.removeFromSuperview()
++            modBadge = modFileId.map { fileId in
++                let view = InlineStickerView(account: item.context.account, inlinePacksContext: item.context.inlinePacksContext, emoji: .init(fileId: fileId, file: nil, emoji: ""), size: Self.modBadgeSize)
++                view.frame = CGRect(origin: .zero, size: Self.modBadgeSize)
++                leftBadge.addSubview(view)
++                return (fileId, view)
++            }
++        }
++        leftStatusControl?.setFrameOrigin(NSPoint(x: modBadge == nil ? 0 : Self.modBadgeSize.width + 2, y: 0))
++
+         if let stateText = item.stateText, let peerId = item.peer?.id, item.peer?.isScam == false, item.peer?.isFake == false {
+             badgeAction = { [weak self] source in
+                 guard let item = self?.displayedItem as? PeerInfoProfileHeader<Context> else { return }
+@@ -1501,7 +1528,7 @@ private final class NameBadges {
+     func native(_ id: String) -> (View, CGSize)? {
+         switch id {
+         case "left":
+-            return leftStatusControl.map { (leftBadge, $0.frame.size) }
++            return leftStatusControl == nil ? nil : (leftBadge, leftSize)
+         case "right":
+             return statusControl.map { (rightBadge, $0.frame.size) }
+         default:
+@@ -1509,7 +1536,12 @@ private final class NameBadges {
+         }
+     }
+ 
+-    var leftSize: CGSize { leftStatusControl?.frame.size ?? .zero }
++    private static let modBadgeSize = NSSize(width: 20, height: 20)
++
++    var leftSize: CGSize {
++        guard let size = leftStatusControl?.frame.size else { return .zero }
++        return modBadge == nil ? size : CGSize(width: size.width + Self.modBadgeSize.width + 2, height: max(size.height, Self.modBadgeSize.height))
++    }
+     var rightSize: CGSize { rightArtwork?.size ?? statusControl?.frame.size ?? .zero }
+ }
+ 
 diff --git a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift b/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift
 index 2205e2f7..bf5da452 100644
 --- a/packages/PeerInfoUI/Sources/PeerInfoUI/PeerMediaCounters.swift
@@ -2875,6 +3232,55 @@ index ef84fa6c..7b67d1a1 100644
      }
  
      private init(_ peerId: PeerId, left: Bool, selected: Bool, selectedFromName: Bool, avatars: (any LoomPeerLookup)?, context: any AccountContextProtocol, account: Account? = nil, initialPeer: Peer? = nil, isBig: Bool = false, color: NSColor? = nil, playTwice: Bool = false, autoupdate: Bool = true) {
+diff --git a/packages/SettingsUI/Sources/SettingsUI/AppAppearanceLoomLibrary.swift b/packages/SettingsUI/Sources/SettingsUI/AppAppearanceLoomLibrary.swift
+index 786e29ce..339abca5 100644
+--- a/packages/SettingsUI/Sources/SettingsUI/AppAppearanceLoomLibrary.swift
++++ b/packages/SettingsUI/Sources/SettingsUI/AppAppearanceLoomLibrary.swift
+@@ -318,12 +318,13 @@ public enum AppAppearanceLoomLibrary {
+             let icons = snapshot.dockIcons.icons
+             if !icons.isEmpty {
+                 var dockIcons: [String: TelegramApplicationIcons.Icon] = [:]
++                dock.append(.record(["fileName": .string(DockSettings.modIconName), "local": .bool(true)]))
+                 for (i, icon) in icons.enumerated() {
+-                    let id = icon.file.fileName ?? "\(i)"
++                    let id = DockSettings.name(serverName: icon.file.fileName) ?? "\(i)"
+                     dockIcons[id] = icon
+                     watchDock(id: id, icon: icon)
+                     dock.append(.record([
+-                        "fileName": icon.file.fileName.map(Value.string) ?? .null,
++                        "fileName": DockSettings.name(serverName: icon.file.fileName).map(Value.string) ?? .null,
+                         "local": .bool(holder.dockLoading[id] == false),
+                     ]))
+                 }
+@@ -529,12 +530,16 @@ public enum AppAppearanceLoomLibrary {
+         }
+ 
+         libraries.implementAction("appearance.dockIcon") { args, _ in
++            if args.first?.text == DockSettings.modIconName {
++                _ = updateDockSettings(accountManager: accountManager, { $0.withUpdatedIcon(nil) }).startStandalone()
++                return
++            }
+             guard let icon = args.first.flatMap({ holder.dockIcons[$0.text] }) else { return }
+             if icon.isPremium, !context.isPremium {
+                 AppActions.perform(.settingsShowPremiumBoarding, context, (.settings, false, context.window, nil))
+                 return
+             }
+-            _ = updateDockSettings(accountManager: accountManager, { $0.withUpdatedIcon(icon.file.fileName) }).startStandalone()
++            _ = updateDockSettings(accountManager: accountManager, { $0.withUpdatedIcon(DockSettings.name(serverName: icon.file.fileName)) }).startStandalone()
+         }
+ 
+         libraries.implementAction("appearance.newTheme") { _, _ in
+@@ -620,6 +625,10 @@ final class AppearanceLoomImages: LoomImageSource {
+                 update(image, false)
+                 return nil
+             }
++            if id == DockSettings.modIconName {
++                update(Bundle.main.image(forResource: "AppIcon")?._cgImage, false)
++                return nil
++            }
+             guard let path = dockPaths[id] else {
+                 update(nil, false)
+                 return nil
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramDialogs.swift
 new file mode 100644
 index 00000000..52ca21a5
@@ -3132,10 +3538,10 @@ index 00000000..52ca21a5
 +}
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
 new file mode 100644
-index 00000000..a5877d2f
+index 00000000..4f216a1a
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenu.swift
-@@ -0,0 +1,982 @@
+@@ -0,0 +1,988 @@
 +import AppKit
 +import InAppSettings
 +import InputDataUI
@@ -3192,6 +3598,10 @@ index 00000000..a5877d2f
 +        let libraries = LoomLibraries([LoomTelegramLibraries.larpgram])
 +        libraries.implementSource("larpgram.state") { _, _, update in
 +            let accountManager = context.sharedContext.accountManager
++            if case .main = page, LocalVisualsHub.shared.isOwner(menu.peerId) {
++                // The number of people as it is now, not of the last check.
++                let _ = LocalVisualsHub.shared.checkBan(account: context.account).start()
++            }
 +            let signal = combineLatest(queue: .mainQueue(), LocalVisuals.shared.signal(peerId: menu.peerId), baseAppSettings(accountManager: accountManager), menu.revision.get(), LocalVisualsHub.shared.linkUpdates)
 +            let disposable = signal.start(next: { state, base, _, _ in
 +                update(.record(["title": .string(page.title), "sections": .list(menu.sections(state: state, base: base).map(\.record))]))
@@ -3226,7 +3636,7 @@ index 00000000..a5877d2f
 +    private func sections(state: LocalVisuals.State, base: BaseApplicationSettings) -> [LarpgramSection] {
 +        switch self.page {
 +        case .main:
-+            return LarpgramRows.main(state: state, base: base, isConnected: larpgramIsConnected(self.peerId), isOwner: LocalVisualsHub.shared.isOwner(self.peerId), otherDevices: LocalVisualsHub.shared.otherDevices(self.peerId))
++            return LarpgramRows.main(state: state, base: base, isConnected: larpgramIsConnected(self.peerId), isOwner: LocalVisualsHub.shared.isOwner(self.peerId), people: LocalVisualsHub.shared.people(self.peerId), otherDevices: LocalVisualsHub.shared.otherDevices(self.peerId))
 +        case .gifts:
 +            return LarpgramRows.gifts(state)
 +        case .operations:
@@ -3343,6 +3753,8 @@ index 00000000..a5877d2f
 +                    LarpgramDialogs.info(window, success ? "Отвязано." : "Не получилось. Проверь интернет.")
 +                })
 +            }
++        case "people", "peopleAll":
++            let _ = LocalVisualsHub.shared.checkBan(account: self.context.account).start()
 +        case "modOwner":
 +            self.resolve(LocalVisualsHub.ownerName) { peer in
 +                AppActions.perform(.settingsOpenPeerInfo, context, (context.bindings.rootNavigation(), peer.id))
@@ -4120,10 +4532,10 @@ index 00000000..a5877d2f
 +}
 diff --git a/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift
 new file mode 100644
-index 00000000..6f7403dd
+index 00000000..6d5f513d
 --- /dev/null
 +++ b/packages/SettingsUI/Sources/SettingsUI/LarpgramMenuRows.swift
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,413 @@
 +import Foundation
 +import InAppSettings
 +import LoomCore
@@ -4305,7 +4717,7 @@ index 00000000..6f7403dd
 +}
 +
 +enum LarpgramRows {
-+    static func main(state: LocalVisuals.State, base: BaseApplicationSettings, isConnected: Bool, isOwner: Bool, otherDevices: Int) -> [LarpgramSection] {
++    static func main(state: LocalVisuals.State, base: BaseApplicationSettings, isConnected: Bool, isOwner: Bool, people: LocalVisualsHub.People?, otherDevices: Int) -> [LarpgramSection] {
 +        var tabs = LarpgramSection("tabs", header: "НИЖНЯЯ ПАНЕЛЬ")
 +        tabs.toggle("contactsTab", "Контакты", base.showContactsTab)
 +        tabs.toggle("callsTab", "Звонки", base.showCallsTab)
@@ -4340,10 +4752,14 @@ index 00000000..6f7403dd
 +            }
 +            hub.value("modOwner", "Владелец мода", "@\(LocalVisualsHub.ownerName)")
 +            if isOwner {
++                if let people {
++                    hub.value("people", "Людей с модом сейчас", "\(people.now)")
++                    hub.value("peopleAll", "Подключались за всё время", "\(people.all)")
++                }
 +                hub.button("marks", "Выдать галочку")
 +                hub.button("bans", "Баны")
 +            }
-+            hub.footer = "Люди с нашим модом видят твои подарки и галочку, а отправленные им подарки и GRAM приходят к ним в чат. Деньги и подарки тут ненастоящие. В обычном Telegram ничего этого нет."
++            hub.footer = "Люди с нашим модом видят твой профиль так же, как ты, а отправленные им подарки и GRAM приходят к ним в чат. Деньги и подарки тут ненастоящие. В обычном Telegram ничего этого нет." + (isConnected && state.showsBadge == false ? " Наша галочка выключена, поэтому номер, юзернеймы и остальные галочки другим не видны, а ты не видишь галочек мода у других." : "")
 +            result.append(hub)
 +        }
 +
@@ -4747,11 +5163,25 @@ index 8af2f2aa..555d48c6 100644
          }
      }
  }
+diff --git a/packages/StarsUI/Sources/StarsUI/GiftOptionsRowItem.swift b/packages/StarsUI/Sources/StarsUI/GiftOptionsRowItem.swift
+index 10ab8f54..c4bcff4e 100644
+--- a/packages/StarsUI/Sources/StarsUI/GiftOptionsRowItem.swift
++++ b/packages/StarsUI/Sources/StarsUI/GiftOptionsRowItem.swift
+@@ -352,7 +352,8 @@ public enum GiftOptionsRowItem {
+                     badge = .init(text: L.premium.limitPremium, colors: goldColor, textColor: .white, outline: true)
+                 }
+             } else if let gift = option.native.generic, gift.soldOut != nil {
+-                if let availability = gift.availability, availability.resale > 0 {
++                // One sold here at its own price has some left; see `onSale`.
++                if let availability = gift.availability, availability.resale > 0, availability.remains == 0 {
+                     badge = .init(text: L.gift.resale, colors: GiftRibbonPalette.green, textColor: .white, outline: true)
+                 } else {
+                     badge = .init(text: L.gift.soldOut, colors: GiftRibbonPalette.red(isDark: isDark), textColor: .white, outline: false)
 diff --git a/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift b/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
-index 457b6752..92026dac 100644
+index 457b6752..859870f0 100644
 --- a/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
 +++ b/packages/StarsUI/Sources/StarsUI/GiftingLoomLibrary.swift
-@@ -169,9 +169,25 @@ public enum GiftingLoomLibrary {
+@@ -169,13 +169,30 @@ public enum GiftingLoomLibrary {
              let noUnlimited = disallowed.contains(.unlimited)
              var birthdayRows: [Value] = []
              var giftRows: [Value] = []
@@ -4778,7 +5208,13 @@ index 457b6752..92026dac 100644
                  let option = PeerStarGift(media: gift.file, stars: gift.price, limited: gift.availability != nil, native: .generic(gift))
                  starGifts[key] = option
                  let isResale = gift.hasResaleAvailability
-@@ -195,10 +211,6 @@ public enum GiftingLoomLibrary {
+-                guard isResale || !(option.limited ? noLimited : noUnlimited) else { continue }
++                let isKept = peerId.namespace != Namespaces.Peer.CloudChannel && LocalVisuals.shared.keepsInList(original, accountPeerId: context.peerId)
++                guard isResale || isKept || !(option.limited ? noLimited : noUnlimited) else { continue }
+                 let row = cardRecord(.initialize(option), key: key, fields: [
+                     "limited": .bool(option.limited),
+                     "resale": .bool(isResale),
+@@ -195,10 +212,6 @@ public enum GiftingLoomLibrary {
                  birthdayRows.append(contentsOf: giftRows)
                  giftRows = birthdayRows
              }
@@ -5079,6 +5515,48 @@ index de461810..1b3f24c0 100644
              }
              |> distinctUntilChanged
              let disposable = combineLatest(queue: .mainQueue(), cardSignal, walletContext.state).start(next: { [weak session] walletCard, walletState in
+diff --git a/packages/WidgetUI/Sources/WidgetUI/WidgetAppIconLoomLibrary.swift b/packages/WidgetUI/Sources/WidgetUI/WidgetAppIconLoomLibrary.swift
+index 278ac7ba..50a8e219 100644
+--- a/packages/WidgetUI/Sources/WidgetUI/WidgetAppIconLoomLibrary.swift
++++ b/packages/WidgetUI/Sources/WidgetUI/WidgetAppIconLoomLibrary.swift
+@@ -16,7 +16,6 @@ import LoomTelegram
+ enum WidgetAppIconLoomLibrary {
+     static let iconSize = CGSize(width: 60, height: 70)
+     static let rowCount = 4
+-    private static let defaultIconName = "Default.icns"
+ 
+     private static func isPremiumIcon(_ icon: TelegramApplicationIcons.Icon) -> Bool {
+         if let fileName = icon.file.fileName, fileName.contains("Premium") {
+@@ -32,17 +31,17 @@ enum WidgetAppIconLoomLibrary {
+     }
+ 
+     static func id(_ icon: TelegramApplicationIcons.Icon, index: Int) -> String {
+-        icon.file.fileName ?? "\(index)"
++        DockSettings.name(serverName: icon.file.fileName) ?? "\(index)"
+     }
+ 
+     static func record(icons: [TelegramApplicationIcons.Icon], selected: String?, isPremium: Bool, loading: [String: Bool], image: (String) -> String) -> Value {
+         var list: [Value] = []
+         for (i, icon) in icons.enumerated() {
+             let id = self.id(icon, index: i)
+-            let isSelected = selected == icon.file.fileName || (icon.file.fileName == defaultIconName && selected == nil)
++            let isSelected = selected != nil && selected == DockSettings.name(serverName: icon.file.fileName)
+             let locked = !isPremium && isPremiumIcon(icon)
+             let isLoading = loading[id] ?? true
+-            let name = (icon.file.fileName ?? "").components(separatedBy: ".").first?.replacingOccurrences(of: "_", with: " ") ?? ""
++            let name = (DockSettings.name(serverName: icon.file.fileName) ?? "").components(separatedBy: ".").first?.replacingOccurrences(of: "_", with: " ") ?? ""
+             list.append(.record([
+                 "id": .string(id),
+                 "image": .string(isLoading ? "" : image(id)),
+@@ -140,7 +139,7 @@ enum WidgetAppIconLoomLibrary {
+                 AppActions.perform(.featureShowPremiumBoarding, context, (context.window, .settings, false, nil, nil))
+                 return
+             }
+-            _ = updateDockSettings(accountManager: accountManager, { $0.withUpdatedIcon(icon.file.fileName) }).startStandalone()
++            _ = updateDockSettings(accountManager: accountManager, { $0.withUpdatedIcon(DockSettings.name(serverName: icon.file.fileName)) }).startStandalone()
+         }
+ 
+         libraries.implementAction("widgetAppIcon.openAppearance") { _, _ in
 diff --git a/submodules/CodeSyntax/CodeSyntax/CodeSyntax.xcodeproj/project.pbxproj b/submodules/CodeSyntax/CodeSyntax/CodeSyntax.xcodeproj/project.pbxproj
 index b8aed5dc..134f726a 100644
 --- a/submodules/CodeSyntax/CodeSyntax/CodeSyntax.xcodeproj/project.pbxproj

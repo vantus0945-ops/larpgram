@@ -261,3 +261,14 @@ test('names of new collections come without a session, broken ones are dropped',
   assert.deepEqual(await ask(async () => ({ '5897607679345427347': 'Creamy Bowl', 1: 'Short', '5897607679345427348': '<b>', '5897607679345427349': 5 })), { names: { '5897607679345427347': 'Creamy Bowl' } })
   assert.deepEqual(await ask(async () => { throw new Error('down') }), { names: {} })
 })
+
+test('only the owner sees how many people there are', async () => {
+  const { call, login } = hub()
+  const [owner, a] = [await login('user1'), await login('user2')]
+  await login('user3', false)
+  await call('/supporter', { id: 'user9' }, owner)
+  assert.deepEqual((await call('/status', null, owner)).people, { now: 2, all: 3 })
+  assert.equal((await call('/status', null, a)).people, undefined)
+  await call('/profile', { consent: false }, a)
+  assert.deepEqual((await call('/status', null, owner)).people, { now: 1, all: 3 })
+})

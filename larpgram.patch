@@ -31,22 +31,14 @@ index 50927814..5038a469 100644
      <key>CFBundleIdentifier</key>
      <string>{telegram_bundle_id}</string>
      <key>CFBundleName</key>
-diff --git a/Telegram/Telegram-iOS/Telegram.icon/Assets/Badge.svg b/Telegram/Telegram-iOS/Telegram.icon/Assets/Badge.svg
+diff --git a/Telegram/Telegram-iOS/Telegram.icon/Assets/Mask.svg b/Telegram/Telegram-iOS/Telegram.icon/Assets/Mask.svg
 new file mode 100644
-index 00000000..f42210fb
+index 00000000..4cf8a488
 --- /dev/null
-+++ b/Telegram/Telegram-iOS/Telegram.icon/Assets/Badge.svg
++++ b/Telegram/Telegram-iOS/Telegram.icon/Assets/Mask.svg
 @@ -0,0 +1,2 @@
 +<?xml version="1.0" encoding="UTF-8"?>
-+<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.7) translate(-256 -256)"><path d="M256 20C287.14 20.00 294.54 47.72 320.89 56.28C347.25 64.84 369.52 46.77 394.72 65.07C419.91 83.38 409.61 110.15 425.89 132.57C442.18 154.98 470.83 153.46 480.45 183.07C490.07 212.69 466.00 228.29 466.00 256.00C466.00 283.71 490.07 299.31 480.45 328.93C470.83 358.54 442.18 357.02 425.89 379.43C409.61 401.85 419.91 428.62 394.72 446.93C369.52 465.23 347.25 447.16 320.89 455.72C294.54 464.28 287.14 492.00 256.00 492.00C224.86 492.00 217.46 464.28 191.11 455.72C164.75 447.16 142.48 465.23 117.28 446.93C92.09 428.62 102.39 401.85 86.11 379.43C69.82 357.02 41.17 358.54 31.55 328.93C21.93 299.31 46.00 283.71 46.00 256.00C46.00 228.29 21.93 212.69 31.55 183.07C41.17 153.46 69.82 154.98 86.11 132.57C102.39 110.15 92.09 83.38 117.28 65.07C142.48 46.77 164.75 64.84 191.11 56.28C217.46 47.72 224.86 20.00 256.00 20.00Z" fill="#000000"/></g></svg>
-diff --git a/Telegram/Telegram-iOS/Telegram.icon/Assets/Check.svg b/Telegram/Telegram-iOS/Telegram.icon/Assets/Check.svg
-new file mode 100644
-index 00000000..2b800e73
---- /dev/null
-+++ b/Telegram/Telegram-iOS/Telegram.icon/Assets/Check.svg
-@@ -0,0 +1,2 @@
-+<?xml version="1.0" encoding="UTF-8"?>
-+<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.7) translate(-256 -256)"><path d="M166 264C166.00 264.00 230.00 326.00 230.00 326.00C230.00 326.00 350.00 200.00 350.00 200.00" fill="none" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
++<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><g transform="translate(512 512) scale(1.06) translate(-512 -488)"><path fill="#FFFFFF" fill-rule="evenodd" d="M512 330C420 268 300 262 206 312C186 322 178 340 182 362C200 500 250 660 372 690C438 706 470 640 512 640C554 640 586 706 652 690C774 660 824 500 842 362C846 340 838 322 818 312C724 262 604 268 512 330Z M292 446C334 400 412 408 446 476C404 516 326 510 292 446Z M 732 446 C 690 400 612 408 578 476 C 620 516 698 510 732 446 Z"/></g></svg>
 diff --git a/Telegram/Telegram-iOS/Telegram.icon/Assets/Oval.svg b/Telegram/Telegram-iOS/Telegram.icon/Assets/Oval.svg
 deleted file mode 100644
 index c3e47858..00000000
@@ -76,50 +68,161 @@ index e475bcfd..00000000
 -</svg>
 \ No newline at end of file
 diff --git a/Telegram/Telegram-iOS/Telegram.icon/icon.json b/Telegram/Telegram-iOS/Telegram.icon/icon.json
-index b1143f63..41a5f6bb 100644
+index b1143f63..0a52cad6 100644
 --- a/Telegram/Telegram-iOS/Telegram.icon/icon.json
 +++ b/Telegram/Telegram-iOS/Telegram.icon/icon.json
-@@ -22,8 +22,8 @@
-             }
-           ],
-           "glass" : true,
+@@ -1,122 +1,42 @@
+ {
+-  "fill" : "system-light",
+-  "groups" : [
++  "fill": {
++    "linear-gradient": [
++      "srgb:0.18824,0.20000,0.24314,1.00000",
++      "srgb:0.05490,0.05882,0.07843,1.00000"
++    ]
++  },
++  "groups": [
+     {
+-      "blend-mode" : "normal",
+-      "blur-material" : 1,
+-      "layers" : [
++      "blur-material": null,
++      "layers": [
+         {
+-          "blend-mode-specializations" : [
+-            {
+-              "value" : "normal"
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : "normal"
+-            }
+-          ],
+-          "fill-specializations" : [
+-            {
+-              "appearance" : "dark",
+-              "value" : "automatic"
+-            }
+-          ],
+-          "glass" : true,
 -          "image-name" : "Plane.svg",
 -          "name" : "Plane",
-+          "image-name" : "Check.svg",
-+          "name" : "Check",
-           "position-specializations" : [
-             {
-               "idiom" : "watchOS",
-@@ -51,15 +51,15 @@
-             {
-               "value" : {
-                 "linear-gradient" : [
+-          "position-specializations" : [
+-            {
+-              "idiom" : "watchOS",
+-              "value" : {
+-                "scale" : 1.35,
+-                "translation-in-points" : [
+-                  0,
+-                  0
+-                ]
+-              }
+-            }
+-          ]
+-        },
+-        {
+-          "blend-mode-specializations" : [
+-            {
+-              "value" : "normal"
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : "normal"
+-            }
+-          ],
+-          "fill-specializations" : [
+-            {
+-              "value" : {
+-                "linear-gradient" : [
 -                  "display-p3:0.21569,0.68627,0.89020,1.00000",
 -                  "srgb:0.11373,0.57647,0.82353,1.00000"
-+                  "srgb:0.24706,0.87843,0.77255,1.00000",
-+                  "srgb:0.05882,0.63922,0.63922,1.00000"
-                 ]
-               }
-             },
-             {
-               "appearance" : "dark",
-               "value" : {
+-                ]
+-              }
+-            },
+-            {
+-              "appearance" : "dark",
+-              "value" : {
 -                "automatic-gradient" : "srgb:0.00000,0.47843,1.00000,1.00000"
-+                "automatic-gradient" : "srgb:0.10000,0.72000,0.66000,1.00000"
-               }
-             }
-           ],
-@@ -73,8 +73,8 @@
-               "value" : false
-             }
-           ],
+-              }
+-            }
+-          ],
+-          "glass" : true,
+-          "hidden-specializations" : [
+-            {
+-              "value" : false
+-            },
+-            {
+-              "idiom" : "watchOS",
+-              "value" : false
+-            }
+-          ],
 -          "image-name" : "Oval.svg",
 -          "name" : "Oval",
-+          "image-name" : "Badge.svg",
-+          "name" : "Badge",
-           "position-specializations" : [
-             {
-               "idiom" : "watchOS",
+-          "position-specializations" : [
+-            {
+-              "idiom" : "watchOS",
+-              "value" : {
+-                "scale" : 2,
+-                "translation-in-points" : [
+-                  0,
+-                  0
+-                ]
+-              }
+-            }
+-          ]
+-        }
+-      ],
+-      "lighting" : "combined",
+-      "position-specializations" : [
+-        {
+-          "idiom" : "watchOS",
+-          "value" : {
+-            "scale" : 1,
+-            "translation-in-points" : [
+-              0,
+-              0
++          "fill": {
++            "linear-gradient": [
++              "srgb:1.00000,1.00000,1.00000,1.00000",
++              "srgb:0.76471,0.78824,0.83922,1.00000"
+             ]
+-          }
++          },
++          "glass": true,
++          "image-name": "Mask.svg",
++          "name": "Mask"
+         }
+       ],
+-      "shadow" : {
+-        "kind" : "layer-color",
+-        "opacity" : 1
++      "lighting": "combined",
++      "shadow": {
++        "kind": "neutral",
++        "opacity": 0.6
+       },
+-      "specular" : true,
+-      "translucency" : {
+-        "enabled" : false,
+-        "value" : 1
++      "specular": true,
++      "translucency": {
++        "enabled": false,
++        "value": 0.5
+       }
+     }
+   ],
+-  "supported-platforms" : {
+-    "circles" : [
++  "supported-platforms": {
++    "circles": [
+       "watchOS"
+     ],
+-    "squares" : "shared"
++    "squares": "shared"
+   }
+ }
+\ No newline at end of file
 diff --git a/Telegram/Telegram-iOS/ar.lproj/InfoPlist.strings b/Telegram/Telegram-iOS/ar.lproj/InfoPlist.strings
 index 174276a9..a4cca1d9 100644
 --- a/Telegram/Telegram-iOS/ar.lproj/InfoPlist.strings
@@ -394,10 +497,10 @@ index 00000000..2c2ba4de
 +}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..5e04bf64
+index 00000000..6f52bf0f
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1473 @@
+@@ -0,0 +1,1486 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -472,6 +575,8 @@ index 00000000..5e04bf64
 +    case enterCode
 +    case linkedDevices
 +    case modOwner
++    case people
++    case peopleAll
 +    case marks
 +    case addMark
 +    case marked(String)
@@ -580,7 +685,7 @@ index 00000000..5e04bf64
 +    }
 +}
 +
-+private func localVisualsEntries(state: LocalVisuals.State, isConnected: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool, otherDevices: Int) -> [LocalVisualsEntry] {
++private func localVisualsEntries(state: LocalVisuals.State, isConnected: Bool, showsCallsTab: Bool, newsIsAvailable: Bool, isOwner: Bool, people: LocalVisualsHub.People?, otherDevices: Int) -> [LocalVisualsEntry] {
 +    var entries: [LocalVisualsEntry] = []
 +    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
 +        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
@@ -624,13 +729,17 @@ index 00000000..5e04bf64
 +        }
 +        add(7, .value(.modOwner, "Владелец мода", "@\(LocalVisualsHub.ownerName)"))
 +        if isOwner {
++            if let people {
++                add(7, .value(.people, "Людей с модом сейчас", "\(people.now)"))
++                add(7, .value(.peopleAll, "Подключались за всё время", "\(people.all)"))
++            }
 +            add(7, .button(.marks, "Выдать галочку", false))
 +            add(7, .button(.bans, "Баны", false))
 +        }
 +        if !LocalVisualsHub.botName.isEmpty {
 +            add(7, .button(.donate, "Поддержать проект", false))
 +        }
-+        add(7, .footer("Люди с нашим модом видят твои подарки и галочку, а отправленные им подарки и GRAM приходят к ним в чат. Деньги и подарки тут ненастоящие. В обычном Telegram ничего этого нет."))
++        add(7, .footer("Люди с нашим модом видят твой профиль так же, как ты, а отправленные им подарки и GRAM приходят к ним в чат. Деньги и подарки тут ненастоящие. В обычном Telegram ничего этого нет." + (isConnected && state.showsBadge == false ? " Наша галочка выключена, поэтому номер, юзернеймы и остальные галочки другим не видны, а ты не видишь галочек мода у других." : "")))
 +    }
 +
 +    add(6, .header("ЧУЖОЙ ПРОФИЛЬ"))
@@ -715,18 +824,18 @@ index 00000000..5e04bf64
 +    }
 +    add(4, .footer(LocalVisuals.ghostFooter))
 +
-+    add(4, .header("ИСТОРИЯ"))
-+    add(4, .toggle(.keepsDeleted, "Сохранять удалённые сообщения", state.keepsDeleted != false))
-+    add(4, .toggle(.keepsEdited, "Сохранять историю правок", state.keepsEdited != false))
-+    add(4, .toggle(.hidesAds, "Скрыть рекламу в каналах", state.hidesAds == true))
-+    add(4, .footer(LocalVisuals.historyFooter))
++    add(9, .header("ИСТОРИЯ"))
++    add(9, .toggle(.keepsDeleted, "Сохранять удалённые сообщения", state.keepsDeleted != false))
++    add(9, .toggle(.keepsEdited, "Сохранять историю правок", state.keepsEdited != false))
++    add(9, .toggle(.hidesAds, "Скрыть рекламу в каналах", state.hidesAds == true))
++    add(9, .footer(LocalVisuals.historyFooter))
 +
-+    add(4, .header("ЧАТЫ"))
-+    add(4, .value(.filters, "Фильтр сообщений", state.filterWords.map { "\($0.count)" } ?? "нет"))
++    add(10, .header("ЧАТЫ"))
++    add(10, .value(.filters, "Фильтр сообщений", state.filterWords.map { "\($0.count)" } ?? "нет"))
 +    for extra in LocalVisuals.Extra.available {
-+        add(4, .toggle(.extra(extra), extra.title, state.has(extra)))
++        add(10, .toggle(.extra(extra), extra.title, state.has(extra)))
 +    }
-+    add(4, .footer(LocalVisuals.extrasFooter))
++    add(10, .footer(LocalVisuals.extrasFooter))
 +
 +    addTabs()
 +
@@ -1658,6 +1767,8 @@ index 00000000..5e04bf64
 +                    })
 +                })
 +            ]))
++        case .people, .peopleAll:
++            let _ = LocalVisualsHub.shared.checkBan(account: context.account).startStandalone()
 +        case .modOwner:
 +            resolve(LocalVisualsHub.ownerName, apply: { peer in
 +                Task { @MainActor in
@@ -1805,6 +1916,11 @@ index 00000000..5e04bf64
 +    }
 +    |> distinctUntilChanged
 +
++    if case .main = page, LocalVisualsHub.shared.isOwner(peerId) {
++        // The number of people as it is now, not of the last check.
++        let _ = LocalVisualsHub.shared.checkBan(account: context.account).startStandalone()
++    }
++
 +    let signal = combineLatest(queue: .mainQueue(),
 +        context.sharedContext.presentationData,
 +        LocalVisuals.shared.signal(peerId: peerId),
@@ -1828,7 +1944,7 @@ index 00000000..5e04bf64
 +            if local.1.contains(.keepsEdited) {
 +                state.keepsEdited = false
 +            }
-+            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId), otherDevices: LocalVisualsHub.shared.otherDevices(peerId))
++            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId), people: LocalVisualsHub.shared.people(peerId), otherDevices: LocalVisualsHub.shared.otherDevices(peerId))
 +        case .bans:
 +            title = "Баны"
 +            entries = bansEntries(bans)
@@ -2094,6 +2210,45 @@ index 27f583ce..3a3a6deb 100644
                  formatMenuAvailability: .none,
                  emptyLineHandling: .notAllowed,
                  isInitiallyFocused: true,
+diff --git a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift
+index a07fd8d4..37aa4855 100644
+--- a/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift	
++++ b/submodules/SettingsUI/Sources/Data and Storage/WebBrowserItem.swift	
+@@ -156,7 +156,7 @@ private final class WebBrowserItemNode: ListViewItemNode {
+                     } else {
+                         let icons = item.context.sharedContext.applicationBindings.getAvailableAlternateIcons()
+                         let current = item.context.sharedContext.applicationBindings.getAlternateIconName()
+-                        let currentIcon = icons.first(where: { $0.name == current })?.imageName ?? "BlueIcon"
++                        let currentIcon = icons.first(where: { current == nil ? $0.isDefault : $0.name == current })?.imageName ?? "BlueIcon"
+                         if let image = UIImage(named: currentIcon, in: getAppBundle(), compatibleWith: nil) {
+                             updatedIconSignal = openInAppIcon(engine: item.context.engine, appIcon: .image(image: image))
+                         }
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+index c7d79fbf..2223d2e1 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift
+@@ -388,7 +388,7 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
+                             var bordered = true
+                             switch icon.name {
+                                 case "BlueIcon":
+-                                    name = item.strings.Appearance_AppIconDefault
++                                    name = "Telegram"
+                                 case "BlackIcon":
+                                     name = item.strings.Appearance_AppIconDefaultX
+                                 case "BlueClassicIcon":
+diff --git a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+index 2879e01f..740d31e5 100644
+--- a/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift
+@@ -574,7 +574,7 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
+     
+     let availableAppIcons: Signal<[PresentationAppIcon], NoError> = .single(appIcons)
+     let currentAppIconName = ValuePromise<String?>()
+-    currentAppIconName.set(currentAppIcon?.name ?? "Blue")
++    currentAppIconName.set(currentAppIcon?.name ?? "Larpgram")
+     
+     let cloudThemes = Promise<[TelegramTheme]>()
+     let updatedCloudThemes = context.engine.themes.themes(accountManager: context.sharedContext.accountManager)
 diff --git a/submodules/SettingsUI/Sources/UsernameSetupController.swift b/submodules/SettingsUI/Sources/UsernameSetupController.swift
 index 524e459c..dbcbdfeb 100644
 --- a/submodules/SettingsUI/Sources/UsernameSetupController.swift
@@ -2927,10 +3082,10 @@ index 00000000..f3fbc545
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
 new file mode 100644
-index 00000000..5458c1f9
+index 00000000..e7f83d6f
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisuals.swift
-@@ -0,0 +1,1775 @@
+@@ -0,0 +1,1822 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3053,9 +3208,16 @@ index 00000000..5458c1f9
 +        public var businessLocationSet: Bool?
 +        public var businessLocation: TelegramBusinessLocation?
 +        public var rating: Rating?
++        struct ChannelName: Codable, Equatable {
++            var id: Int64
++            var name: String
++        }
++
 +        public var channelId: Int64?
 +        public var channelTitle: String?
 +        public var channelSubscribers: Int32?
++        /// The public name of the channel, for a device which has not met the channel yet.
++        var channelName: ChannelName?
 +        public var scheduled: [ScheduledGift]?
 +        public var isGhost: Bool?
 +        /// What the ghost mode still sends; nil hides everything.
@@ -3097,6 +3259,8 @@ index 00000000..5458c1f9
 +        public var copied: Copied?
 +        /// nil until the user was asked.
 +        public var sharesVisuals: Bool?
++        /// Given to others and not taken by the server yet. Belongs to this device.
++        var pendingEvents: [PendingEvent]?
 +        public var showsBadge: Bool?
 +        /// Set by the hub only; while it is there the visuals stay off.
 +        public internal(set) var ban: Ban?
@@ -3389,19 +3553,32 @@ index 00000000..5458c1f9
 +        return self.flags.with { $0[peerId.toInt64()]?.isPremium ?? false }
 +    }
 +
++    func isOwnLook(_ peerId: PeerId) -> Bool {
++        return self.flags.with { $0[peerId.toInt64()] != nil }
++    }
++
 +    func isVerified(_ peerId: PeerId) -> Bool {
-+        return self.flags.with { $0[peerId.toInt64()]?.isVerified ?? false }
++        if let flags = self.flags.with({ $0[peerId.toInt64()] }) {
++            return flags.isVerified
++        }
++        return LocalVisualsHub.shared.profile(peerId)?.look?.isVerified ?? false
 +    }
 +
 +    func emojiStatus(_ peerId: PeerId, current: PeerEmojiStatus?) -> PeerEmojiStatus? {
 +        guard let flags = self.flags.with({ $0[peerId.toInt64()] }) else {
-+            return current
++            guard let look = LocalVisualsHub.shared.profile(peerId)?.look else {
++                return current
++            }
++            return look.emojiStatus ?? (look.emojiStatusRemoved == true ? nil : current)
 +        }
 +        return flags.emojiStatus ?? (flags.emojiStatusRemoved ? nil : current)
 +    }
 +
 +    func colors(_ peerId: PeerId) -> Colors? {
-+        return self.flags.with { $0[peerId.toInt64()]?.colors }
++        if let flags = self.flags.with({ $0[peerId.toInt64()] }) {
++            return flags.colors
++        }
++        return LocalVisualsHub.shared.profile(peerId)?.look?.colors
 +    }
 +
 +    /// Reads, typing and presence stay on this device.
@@ -3418,7 +3595,10 @@ index 00000000..5458c1f9
 +    }
 +
 +    func verification(_ peerId: PeerId) -> PeerVerification? {
-+        return self.flags.with { $0[peerId.toInt64()]?.verification }
++        if let flags = self.flags.with({ $0[peerId.toInt64()] }) {
++            return flags.verification
++        }
++        return LocalVisualsHub.shared.profile(peerId)?.look?.verification
 +    }
 +
 +    // MARK: Peers shown as senders
@@ -3792,8 +3972,18 @@ index 00000000..5458c1f9
 +        }
 +        let state = self.state(peerId: user.id)
 +        guard state.isEnabled else {
-+            return self.decorateShared(user, real: user)
++            let look = self.sharedLook(user.id).map { state -> TelegramUser in
++                // The shared list is already whole and in its order.
++                let names = state.usernames?.map { TelegramPeerUsername(flags: [.isActive], username: $0.name) } ?? []
++                return self.decorated(user, state: state, usernames: names.isEmpty ? user.usernames : names)
++            }
++            return self.decorateShared(look ?? user, real: user)
 +        }
++        return self.decorateShared(self.decorated(user, state: state, usernames: LocalVisuals.shownUsernames(user, state: state)), real: user)
++    }
++
++    private func decorated(_ user: TelegramUser, state: State, usernames: [TelegramPeerUsername]) -> TelegramUser {
++        LocalVisualsHub.shared.keepRealNames(user)
 +        var result = user
 +        if let names = state.names {
 +            result = result.withUpdatedNames(firstName: names.firstName, lastName: names.lastName)
@@ -3830,8 +4020,7 @@ index 00000000..5458c1f9
 +                .withUpdatedProfileColor(self.profileColor(user.id, current: user.profileColor))
 +                .withUpdatedProfileBackgroundEmojiId(self.profileBackgroundEmojiId(user.id, current: user.profileBackgroundEmojiId))
 +        }
-+        result = result.withUpdatedUsernames(LocalVisuals.shownUsernames(user, state: state))
-+        return self.decorateShared(result, real: user)
++        return result.withUpdatedUsernames(usernames)
 +    }
 +
 +    public func decorate(_ cachedData: EngineCachedPeerData?, peerId: PeerId?) -> EngineCachedPeerData? {
@@ -3846,17 +4035,22 @@ index 00000000..5458c1f9
 +        if !state.gifts.isEmpty {
 +            result = result.withUpdatedStarGiftsCount((userData.starGiftsCount ?? 0) + Int32(state.gifts.count))
 +        }
-+        if let verification = state.verification {
-+            result = result.withUpdatedVerification(LocalVisuals.accountVerification(verification))
-+        } else if state.isVerified {
-+            // No icon: the tick next to the name is Telegram's own.
-+            result = result.withUpdatedVerification(PeerVerification(botId: peerId, iconFileId: 0, description: LocalVisuals.officialText, descriptionEntities: []))
-+        }
++        result = LocalVisuals.withVerification(result, state: state, peerId: peerId)
 +        result = self.decorateProfile(result, state: state)
 +        if let balance = state.ton {
 +            result = result.withUpdatedWalletCard(LocalVisuals.profileCard(state, balance: balance))
 +        }
 +        return self.decorateShared(result, peerId: peerId)
++    }
++
++    static func withVerification(_ data: CachedUserData, state: State, peerId: PeerId) -> CachedUserData {
++        if let verification = state.verification {
++            return data.withUpdatedVerification(self.accountVerification(verification))
++        } else if state.isVerified {
++            // No icon: the tick next to the name is Telegram's own.
++            return data.withUpdatedVerification(PeerVerification(botId: peerId, iconFileId: 0, description: self.officialText, descriptionEntities: []))
++        }
++        return data
 +    }
 +
 +    func photo(_ peerId: PeerId) -> [TelegramMediaImageRepresentation]? {
@@ -3911,10 +4105,19 @@ index 00000000..5458c1f9
 +    }
 +
 +    func collectibleInfo(account: Account, subject: TelegramCollectibleItemInfo.Subject) -> Signal<TelegramCollectibleItemInfo?, NoError>? {
-+        let state = self.state(peerId: account.peerId)
-+        guard state.isEnabled else {
++        let own = self.state(peerId: account.peerId)
++        guard own.isEnabled else {
 +            return nil
 +        }
++        func has(_ state: State) -> Bool {
++            switch subject {
++            case let .username(username):
++                return state.usernames?.contains(where: { $0.name.lowercased() == username.lowercased() }) ?? false
++            case let .phoneNumber(phoneNumber):
++                return state.phoneNumber == phoneNumber.filter { $0.isNumber }
++            }
++        }
++        let state = has(own) ? own : LocalVisualsHub.shared.looks.first(where: has) ?? own
 +        let price: Int64
 +        let date: Int32
 +        let url: String
@@ -4080,8 +4283,7 @@ index 00000000..5458c1f9
 +        if mark == .mod {
 +            return LocalVisualsHub.shared.badge(peerId)?.text
 +        }
-+        let state = self.state(peerId: peerId)
-+        guard state.isEnabled else {
++        guard let state = self.enabledState(peerId) ?? self.sharedLook(peerId) else {
 +            return nil
 +        }
 +        if mark == .official {
@@ -5121,10 +5323,10 @@ index 00000000..35cfcbbc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..95e2a283
+index 00000000..a30c0cb9
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,871 @@
+@@ -0,0 +1,1099 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5178,11 +5380,18 @@ index 00000000..95e2a283
 +        var order: LocalVisuals.GiftOrder?
 +        var isPremium: Bool
 +        var level: Int32?
++        /// Everything but the gifts; nil from a version that did not send it.
++        var look: LocalVisuals.State?
++        var pinned: [String]?
++        var collections: [LocalVisuals.Collection] = []
++        /// Real gifts in the collections, not added to the profile once more.
++        var loose: [LocalVisuals.Gift] = []
 +    }
 +
 +    private struct Remote: Decodable {
 +        var id: String
 +        var version: Int
++        var badge: String?
 +        var profile: SharedProfile?
 +    }
 +
@@ -5215,12 +5424,18 @@ index 00000000..95e2a283
 +    }
 +
 +    private let badges = Atomic<[String: Badge]>(value: [:])
++    /// What the server gave; `badges` has nothing while the account on the screen hides the marks.
++    private let givenBadges = Atomic<[String: Badge]>(value: [:])
++    private let shownAccount = Atomic<PeerId?>(value: nil)
 +    private let failedEvents = Atomic<[String: Int]>(value: [:])
 +    /// The same marks by id, for places that know nothing else about the person.
 +    private let shownBadges = Atomic<[Int64: Badge]>(value: [:])
++    /// The names Telegram itself gives. A name drawn over them must not bring the mark of its real owner.
++    private let realNames = Atomic<[Int64: [String]]>(value: [:])
 +    private let badgesRevision = ValuePromise<Int>(0, ignoreRepeated: false)
 +    private let profiles = Atomic<[Int64: Profile]>(value: [:])
 +    private let profilesRevision = ValuePromise<Int>(0, ignoreRepeated: false)
++    private let refusedEvents = Atomic<[String: Double]>(value: [:])
 +    private let session: URLSession
 +    private let publicationQueue = Queue(name: "LocalVisuals-publication", qos: .utility)
 +    let lookQueue = Queue(name: "LocalVisuals-look", qos: .utility)
@@ -5241,12 +5456,29 @@ index 00000000..95e2a283
 +        return names
 +    }
 +
++    /// Called with a user nothing was drawn over yet; a later call may come with one that was.
++    func keepRealNames(_ user: TelegramUser) {
++        let id = user.id.toInt64()
++        if self.realNames.with({ $0[id] }) == nil {
++            self.setRealNames(user.id, LocalVisualsHub.names(user))
++        }
++    }
++
++    private func setRealNames(_ peerId: PeerId, _ names: [String]) {
++        let _ = self.realNames.modify { current in
++            var current = current
++            current[peerId.toInt64()] = names
++            return current
++        }
++    }
++
 +    func badge(_ user: TelegramUser) -> Badge? {
++        let names = self.realNames.with { $0[user.id.toInt64()] } ?? LocalVisualsHub.names(user)
 +        let badge = self.badges.with { badges -> Badge? in
 +            if badges.isEmpty {
 +                return nil
 +            }
-+            for name in LocalVisualsHub.names(user) {
++            for name in names {
 +                if let badge = badges[name] {
 +                    return badge
 +                }
@@ -5269,6 +5501,24 @@ index 00000000..95e2a283
 +
 +    func profile(_ peerId: PeerId) -> Profile? {
 +        return self.profiles.with { $0[peerId.toInt64()] }
++    }
++
++    /// The value, in cents, of a gift in the profile of another person with the mod.
++    func sharedValue(slug: String) -> Int64? {
++        return self.profiles.with { profiles -> Int64? in
++            for profile in profiles.values {
++                for item in profile.gifts {
++                    if case let .unique(gift) = item.gift.gift, gift.slug == slug, gift.valueCurrency == "USD" {
++                        return gift.valueAmount
++                    }
++                }
++            }
++            return nil
++        }
++    }
++
++    var looks: [LocalVisuals.State] {
++        return self.profiles.with { $0.values.compactMap(\.look) }
 +    }
 +
 +    var badgeUpdates: Signal<Int, NoError> {
@@ -5398,14 +5648,34 @@ index 00000000..95e2a283
 +
 +    private func managedPublication(account: Account) -> Signal<Never, NoError> {
 +        return LocalVisuals.shared.signal(peerId: account.peerId)
++        |> mapToSignal { state -> Signal<(LocalVisuals.State, TelegramUser?, String?), NoError> in
++            return account.postbox.transaction { transaction in
++                // A private channel cannot be opened by others.
++                var channel = state.channelName.flatMap { $0.id == state.channelId ? $0.name : nil }
++                if let id = state.channelId, let peer = transaction.getPeer(PeerId(id)) {
++                    channel = peer.addressName.flatMap { $0.isEmpty ? nil : $0 }
++                }
++                return (state, transaction.getPeer(account.peerId) as? TelegramUser, channel)
++            }
++        }
++        |> beforeNext { state, _, channel in
++            let name = state.channelId.flatMap { id in channel.map { LocalVisuals.State.ChannelName(id: id, name: $0) } }
++            if name != state.channelName {
++                LocalVisuals.shared.update(peerId: account.peerId) { current in
++                    if current.channelId == state.channelId {
++                        current.channelName = name
++                    }
++                }
++            }
++        }
 +        |> deliverOn(self.publicationQueue)
-+        |> map { state -> Publication? in
++        |> map { state, user, channel -> Publication? in
 +            // Never agreed: nothing is sent, not even a refusal.
 +            guard let accepted = state.sharesVisuals, state.ban == nil else {
 +                return nil
 +            }
 +            let isOn = accepted && state.isEnabled
-+            return Publication(consent: isOn, badge: state.showsBadge != false, profile: isOn ? SharedProfile(state) : nil)
++            return Publication(consent: isOn, badge: state.showsBadge != false, profile: isOn ? SharedProfile(state, user: user, channel: channel) : nil)
 +        }
 +        |> distinctUntilChanged
 +        |> map { value -> Signal<Never, NoError> in
@@ -5442,7 +5712,15 @@ index 00000000..95e2a283
 +        |> ignoreValues
 +    }
 +
-+    private func setBadges(account: Account, _ value: [String: Badge]) {
++    private func setBadges(account: Account, _ value: [String: Badge], shown: PeerId? = nil) {
++        let _ = self.givenBadges.swap(value)
++        self.applyBadges(account: account, shown: shown)
++    }
++
++    /// Whoever turned the own mark off sees nobody else's either.
++    private func applyBadges(account: Account, shown: PeerId? = nil) {
++        let isHidden = LocalVisuals.shared.state(peerId: self.shownAccount.with { $0 } ?? account.peerId).showsBadge == false
++        let value = isHidden ? [:] : self.givenBadges.with { $0 }
 +        let previous = self.badges.swap(value)
 +        guard previous != value else {
 +            return
@@ -5452,8 +5730,8 @@ index 00000000..95e2a283
 +        // Rows of the chat list compare stored peers, which know nothing about the marks.
 +        let _ = account.postbox.transaction { transaction -> Void in
 +            var updated: [Peer] = []
-+            for id in transaction.getChatListPeers(groupId: .root, filterPredicate: nil, additionalFilter: nil).map(\.id) + [account.peerId] {
-+                if let user = transaction.getPeer(id) as? TelegramUser, LocalVisualsHub.names(user).contains(where: { previous[$0] != value[$0] }) {
++            for id in transaction.getChatListPeers(groupId: .root, filterPredicate: nil, additionalFilter: nil).map(\.id) + [account.peerId] + (shown.map { [$0] } ?? []) {
++                if let user = transaction.getPeer(id) as? TelegramUser, !updated.contains(where: { $0.id == id }), LocalVisualsHub.names(user).contains(where: { previous[$0] != value[$0] }) {
 +                    updated.append(user.withNextLocalRevision())
 +                }
 +            }
@@ -5472,15 +5750,17 @@ index 00000000..95e2a283
 +        guard peerId != account.peerId, LocalVisuals.shared.isSharing(account.peerId) else {
 +            return .complete()
 +        }
-+        return account.postbox.transaction { transaction -> [String] in
-+            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
++        return account.postbox.transaction { transaction -> ([String], Bool) in
++            return ((transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? [], transaction.isPeerContact(peerId: peerId))
 +        }
-+        |> mapToSignal { names -> Signal<Never, NoError> in
-+            return names.isEmpty ? .complete() : self.loadProfile(account: account, peerId: peerId, names: names)
++        |> mapToSignal { names, isContact -> Signal<Never, NoError> in
++            // Straight from the database, so these are the real ones even after a change.
++            self.setRealNames(peerId, names)
++            return names.isEmpty ? .complete() : self.loadProfile(account: account, peerId: peerId, names: names, isContact: isContact)
 +        }
 +    }
 +
-+    private func loadProfile(account: Account, peerId: PeerId, names: [String]) -> Signal<Never, NoError> {
++    private func loadProfile(account: Account, peerId: PeerId, names: [String], isContact: Bool) -> Signal<Never, NoError> {
 +        struct Query: Encodable {
 +            var ids: [String]
 +            var known: [String: Int]
@@ -5498,30 +5778,87 @@ index 00000000..95e2a283
 +                return .complete()
 +            }
 +            guard let remote = list.profiles.first else {
-+                let _ = self.profiles.modify { $0.filter { $0.key != peerId.toInt64() } }
-+                self.profilesChanged()
++                self.setProfile(account: account, peerId: peerId, nil)
 +                return .complete()
 +            }
++            // The list of the marks comes once in a while; an opened profile shows the mark as it is now.
++            var badges = self.givenBadges.with { $0 }
++            badges[remote.id] = remote.badge.flatMap(Badge.init(rawValue:))
++            self.setBadges(account: account, badges, shown: peerId)
 +            guard let value = remote.profile else {
 +                return .complete()
 +            }
-+            return LocalVisuals.shared.resolve(account: account, gifts: Array((value.gifts ?? []).prefix(SharedProfile.maxGifts)), owner: peerId)
-+            |> beforeNext { gifts in
-+                let _ = self.profiles.modify { current in
-+                    var current = current
-+                    current[peerId.toInt64()] = Profile(version: remote.version, gifts: gifts, order: value.order?.order, isPremium: value.premium == true, level: value.level)
-+                    return current
++            let gifts = Array((value.gifts ?? []).prefix(SharedProfile.maxGifts))
++            let loose = Array((value.look?.loose ?? []).prefix(SharedLook.maxLooseGifts))
++            // The name the person has in the contacts here stays.
++            var look = value.look?.state(peerId: peerId, level: value.level, showsName: !isContact)
++            return combineLatest(LocalVisuals.shared.resolve(account: account, gifts: gifts + loose, owner: peerId), self.channel(account: account, name: value.look?.channelName))
++            |> beforeNext { resolved, channelId in
++                // Resolved in order, with the place in the list as a negative id.
++                func isLoose(_ item: LocalVisuals.Gift) -> Bool {
++                    if case let .peer(_, id) = item.gift.reference {
++                        return -id > Int64(gifts.count)
++                    }
++                    return false
 +                }
-+                self.profilesChanged()
++                look?.channelId = channelId?.toInt64()
++                look?.channelSubscribers = value.look?.channel?.subscribers
++                look?.profileCard = value.look?.profileCard(gifts: resolved)
++                self.setProfile(account: account, peerId: peerId, Profile(
++                    version: remote.version,
++                    gifts: resolved.filter { !isLoose($0) },
++                    order: value.order?.order,
++                    isPremium: value.premium == true,
++                    level: value.level,
++                    look: look,
++                    pinned: value.look?.pinned.map { Array($0.prefix(SharedProfile.maxGifts)) },
++                    collections: value.look?.collections(gifts: resolved) ?? [],
++                    loose: resolved.filter(isLoose)
++                ))
 +            }
 +            |> ignoreValues
 +        }
 +    }
 +
++    private func setProfile(account: Account, peerId: PeerId, _ value: Profile?) {
++        let previous = self.profile(peerId)?.look
++        let _ = self.profiles.modify { current in
++            var current = current
++            current[peerId.toInt64()] = value
++            return current
++        }
++        self.profilesChanged()
++        guard previous != value?.look else {
++            return
++        }
++        // Chats compare stored peers, which know nothing about the look.
++        let _ = account.postbox.transaction { transaction -> Void in
++            if let user = transaction.getPeer(peerId) as? TelegramUser {
++                transaction.updatePeersInternal([user.withNextLocalRevision()], update: { _, updated in updated })
++            }
++        }.start()
++    }
++
++    /// The first answer comes at once, so that a slow search does not hold the rest of the profile.
++    private func channel(account: Account, name: String?) -> Signal<PeerId?, NoError> {
++        guard let name else {
++            return .single(nil)
++        }
++        let resolved = _internal_resolvePeerByName(account: account, name: name, referrer: nil)
++        |> mapToSignal { result -> Signal<PeerId?, NoError> in
++            guard case let .result(peerId) = result, let peerId, peerId.namespace == Namespaces.Peer.CloudChannel else {
++                return .complete()
++            }
++            return .single(peerId)
++        }
++        |> take(1)
++        return .single(nil) |> then(resolved)
++    }
++
 +    // MARK: Gifts and transfers
 +
-+    /// False when the other side has no mod, or has not agreed.
-+    func deliver(account: Account, to peerId: PeerId, id: String, event: SharedEvent) -> Signal<Bool, NoError> {
++    /// False when the other side has no mod, or has not agreed; nil when the server gave no answer.
++    func deliver(account: Account, to peerId: PeerId, id: String, event: SharedEvent) -> Signal<Bool?, NoError> {
 +        struct Message: Encodable {
 +            var id: String
 +            var to: String
@@ -5531,22 +5868,69 @@ index 00000000..95e2a283
 +            var delivered: Bool
 +        }
 +        guard LocalVisuals.shared.isSharing(account.peerId) else {
-+            return .single(false)
++            return .single(nil)
 +        }
-+        return account.postbox.transaction { transaction -> String? in
-+            guard let user = transaction.getPeer(peerId) as? TelegramUser else {
-+                return nil
++        // The server takes an id once, whatever name it comes to.
++        func send(_ names: ArraySlice<String>) -> Signal<Bool?, NoError> {
++            guard let name = names.first else {
++                return .single(false)
 +            }
-+            // The name the other side signed in with, when their mark tells it.
-+            let names = LocalVisualsHub.names(user)
-+            return self.badges.with { badges in names.first(where: { badges[$0] != nil }) } ?? names.first
-+        }
-+        |> mapToSignal { name -> Signal<Bool, NoError> in
-+            guard let name, let body = try? JSONEncoder().encode(Message(id: id, to: name, payload: event)) else {
++            guard let body = try? JSONEncoder().encode(Message(id: id, to: name, payload: event)) else {
 +                return .single(false)
 +            }
 +            return self.request(Result.self, account: account, path: "send", body: body)
-+            |> map { $0?.delivered ?? false }
++            |> mapToSignal { result -> Signal<Bool?, NoError> in
++                if result?.delivered == false {
++                    return send(names.dropFirst())
++                }
++                return .single(result?.delivered)
++            }
++        }
++        return account.postbox.transaction { transaction -> [String] in
++            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
++        }
++        |> mapToSignal { names -> Signal<Bool?, NoError> in
++            // The other side signed in with one of the names; their mark tells which.
++            let marked = self.badges.with { badges in names.filter { badges[$0] != nil } }
++            return send((marked + names.filter { !marked.contains($0) })[...])
++        }
++    }
++
++    private static let refusalInterval: Double = 60.0 * 60.0
++
++    /// What was given stays here until the server takes it: there may be no connection, or the other side joins later.
++    private func sendPending(account: Account) -> Signal<Never, NoError> {
++        return deferred { () -> Signal<Never, NoError> in
++            let items = LocalVisuals.shared.pendingEvents(peerId: account.peerId)
++            guard !items.isEmpty else {
++                return .complete()
++            }
++            let now = CFAbsoluteTimeGetCurrent()
++            var result: Signal<Never, NoError> = .complete()
++            for item in items {
++                guard let event = item.event else {
++                    LocalVisuals.shared.removePendingEvent(peerId: account.peerId, id: item.id)
++                    continue
++                }
++                let toPeerId = PeerId(item.toPeerId)
++                if let refused = self.refusedEvents.with({ $0[item.id] }), now - refused < LocalVisualsHub.refusalInterval, self.badge(toPeerId) == nil {
++                    continue
++                }
++                result = result |> then(self.deliver(account: account, to: toPeerId, id: item.id, event: event)
++                |> mapToSignal { delivered -> Signal<Never, NoError> in
++                    if delivered == true {
++                        LocalVisuals.shared.removePendingEvent(peerId: account.peerId, id: item.id)
++                    } else if delivered == false {
++                        let _ = self.refusedEvents.modify { current in
++                            var current = current
++                            current[item.id] = now
++                            return current
++                        }
++                    }
++                    return .complete()
++                })
++            }
++            return result
 +        }
 +    }
 +
@@ -5606,6 +5990,19 @@ index 00000000..95e2a283
 +        }
 +    }
 +
++    /// At once after something is given, and again every half a minute while anything is left.
++    private func managedPending(account: Account) -> Signal<Never, NoError> {
++        let changes = LocalVisuals.shared.signal(peerId: account.peerId)
++        |> map { $0.pendingEvents?.last?.id }
++        |> distinctUntilChanged
++        let work = (self.sendPending(account: account) |> then(.complete() |> suspendAwareDelay(30.0, queue: Queue.concurrentDefaultQueue()))) |> restart
++        return changes
++        |> map { last -> Signal<Never, NoError> in
++            return last == nil ? .complete() : work
++        }
++        |> switchToLatest
++    }
++
 +    func managed(account: Account) -> Signal<Never, NoError> {
 +        let repairs = Signal<Never, NoError>.complete()
 +        |> delay(5.0, queue: Queue.concurrentDefaultQueue())
@@ -5633,13 +6030,22 @@ index 00000000..95e2a283
 +                return combineLatest([self.managedPublication(account: account), LocalVisuals.shared.removeReceivedMessages(account: account)])
 +                |> ignoreValues
 +            }
-+            return combineLatest([self.managedPublication(account: account), every(300.0, self.updateBadges(account: account)), every(15.0, self.receive(account: account))])
++            return combineLatest([self.managedPublication(account: account), every(60.0, self.updateBadges(account: account)), every(15.0, self.receive(account: account)), self.managedPending(account: account)])
 +            |> ignoreValues
 +        }
 +        |> switchToLatest
++        // The switch works at once, and for the account on the screen when there are several.
++        let marks = combineLatest(account.shouldKeepOnlinePresence.get() |> distinctUntilChanged, LocalVisuals.shared.signal(peerId: account.peerId) |> map { $0.showsBadge != false } |> distinctUntilChanged)
++        |> beforeNext { isShown, _ in
++            if isShown {
++                let _ = self.shownAccount.swap(account.peerId)
++            }
++            self.applyBadges(account: account)
++        }
++        |> ignoreValues
 +        let bans = every(300.0, self.checkBan(account: account) |> ignoreValues)
 +        let work = self.restoreAbout(account: account)
-+        |> then(combineLatest([visuals, bans, self.managedLook(account: account)]) |> ignoreValues)
++        |> then(combineLatest([visuals, marks, bans, self.managedLook(account: account)]) |> ignoreValues)
 +        return combineLatest([cards, work])
 +        |> ignoreValues
 +    }
@@ -5661,6 +6067,25 @@ index 00000000..95e2a283
 +        return "LocalVisualsHub.owner.\(peerId.toInt64())"
 +    }
 +
++    public struct People: Codable, Equatable {
++        /// Share their visuals at the moment.
++        public var now: Int
++        /// Have ever signed in.
++        public var all: Int
++    }
++
++    private static func peopleKey(_ peerId: PeerId) -> String {
++        return "LocalVisualsHub.people.\(peerId.toInt64())"
++    }
++
++    /// How many people have the mod. The server tells it to the owner only.
++    public func people(_ peerId: PeerId) -> People? {
++        guard self.isOwner(peerId), let data = UserDefaults.standard.data(forKey: LocalVisualsHub.peopleKey(peerId)) else {
++            return nil
++        }
++        return try? JSONDecoder().decode(People.self, from: data)
++    }
++
 +    /// Only for showing the buttons: the server checks it by itself.
 +    public func isOwner(_ peerId: PeerId) -> Bool {
 +        return self.isSignedIn(peerId) && UserDefaults.standard.bool(forKey: LocalVisualsHub.ownerKey(peerId))
@@ -5670,6 +6095,7 @@ index 00000000..95e2a283
 +    public func checkBan(account: Account) -> Signal<Bool, NoError> {
 +        struct Status: Decodable {
 +            var owner: Bool
++            var people: People?
 +        }
 +        return self.request(Status.self, account: account, path: "status")
 +        |> map { status -> Bool in
@@ -5677,6 +6103,10 @@ index 00000000..95e2a283
 +                return false
 +            }
 +            UserDefaults.standard.set(status.owner, forKey: LocalVisualsHub.ownerKey(account.peerId))
++            if status.people != self.people(account.peerId) {
++                UserDefaults.standard.set(status.people.flatMap { try? JSONEncoder().encode($0) }, forKey: LocalVisualsHub.peopleKey(account.peerId))
++                self.linkRevision.set(1)
++            }
 +            LocalVisuals.shared.setBan(peerId: account.peerId, nil)
 +            return true
 +        }
@@ -5832,7 +6262,7 @@ index 00000000..95e2a283
 +    }
 +
 +    func share(account: Account, to peerId: PeerId, event: SharedEvent) {
-+        let _ = self.deliver(account: account, to: peerId, id: UUID().uuidString, event: event).start()
++        LocalVisuals.shared.addPendingEvent(peerId: account.peerId, toPeerId: peerId, event: event)
 +    }
 +
 +    func share(account: Account, to peerId: PeerId, gift: StarGift, text: String?, hidden: Bool, transferred: Bool, prepaidUpgrade: Bool = false) {
@@ -5998,10 +6428,10 @@ index 00000000..95e2a283
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
 new file mode 100644
-index 00000000..496857f1
+index 00000000..03265719
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLink.swift
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,422 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -6015,6 +6445,7 @@ index 00000000..496857f1
 +        result.sharesVisuals = nil
 +        result.ban = nil
 +        result.receivedMessages = nil
++        result.pendingEvents = nil
 +        return result
 +    }
 +
@@ -6027,6 +6458,7 @@ index 00000000..496857f1
 +            state.sharesVisuals = previous.sharesVisuals
 +            state.ban = previous.ban
 +            state.receivedMessages = previous.receivedMessages
++            state.pendingEvents = previous.pendingEvents
 +            return
 +        }
 +        // The same that `base` and `remote` went through, or equal values could look different.
@@ -6084,6 +6516,7 @@ index 00000000..496857f1
 +        take(\.channelId)
 +        take(\.channelTitle)
 +        take(\.channelSubscribers)
++        take(\.channelName)
 +        take(\.scheduled)
 +        take(\.isGhost)
 +        take(\.ghostAllows)
@@ -6510,9 +6943,432 @@ index 00000000..3cf7fbdf
 +        return text
 +    }
 +}
+diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLook.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLook.swift
+new file mode 100644
+index 00000000..a394de5a
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsLook.swift
+@@ -0,0 +1,417 @@
++import Foundation
++import Postbox
++import SwiftSignalKit
++
++// The look of the profile itself, for the other people with the mod: what is drawn over the real one, never the real one.
++
++/// Plain JSON like the gifts. Numbers of 64 bits travel as text: the server reads JSON numbers as doubles.
++struct SharedLook: Codable, Equatable {
++    struct Status: Codable, Equatable {
++        struct Gift: Codable, Equatable {
++            var id: String
++            var title: String
++            var slug: String
++            var pattern: String
++            /// Inner, outer, pattern and text.
++            var colors: [Int32]
++        }
++
++        var file: String
++        var gift: Gift?
++    }
++
++    struct Mark: Codable, Equatable {
++        var icon: String
++        var text: String
++    }
++
++    struct Colors: Codable, Equatable {
++        struct Collectible: Codable, Equatable {
++            var id: String
++            var emoji: String
++            var background: String
++            var accent: UInt32
++            var colors: [UInt32]
++            var darkAccent: UInt32?
++            var darkColors: [UInt32]?
++        }
++
++        var name: Int32?
++        var collectible: Collectible?
++        var nameEmoji: String?
++        var profile: Int32?
++        var profileEmoji: String?
++    }
++
++    struct Username: Codable, Equatable {
++        var name: String
++        var price: String?
++        var date: Int32?
++    }
++
++    struct Channel: Codable, Equatable {
++        var name: String
++        var subscribers: Int32?
++    }
++
++    /// `value` is nil when the text was taken off.
++    struct About: Codable, Equatable {
++        var value: String?
++    }
++
++    struct Birthday: Codable, Equatable {
++        var day: Int32?
++        var month: Int32?
++        var year: Int32?
++    }
++
++    struct Rating: Codable, Equatable {
++        var start: String?
++        var stars: String?
++        var next: String?
++    }
++
++    struct GiftCollection: Codable, Equatable {
++        var title: String
++        var keys: [String]
++    }
++
++    /// The gifts stuck on the wallet card, by their slugs, bottom first.
++    struct Card: Codable, Equatable {
++        struct Sticker: Codable, Equatable {
++            var gift: String
++            var x: Double
++            var y: Double
++            var width: Double
++            var height: Double
++            var rotation: Double
++            var radius: Double?
++
++            /// What Telegram takes for a card.
++            var isValid: Bool {
++                return [self.x, self.y, self.width, self.height, self.rotation].allSatisfy(\.isFinite) && (0 ... 100).contains(self.x) && (0 ... 100).contains(self.y) && self.width > 0 && self.width <= 100 && self.height > 0 && self.height <= 100 && (self.radius.map { $0.isFinite && $0 >= 0 } ?? true)
++            }
++        }
++
++        var stickers: [Sticker]
++        var background: String?
++    }
++
++    static let maxCardStickers = 10
++    static let maxUsernames = 100
++    static let maxCollections = 20
++    static let maxLooseGifts = 100
++
++    var firstName: String?
++    var lastName: String?
++    var status: Status?
++    var statusRemoved: Bool?
++    var isVerified: Bool?
++    var mark: Mark?
++    var phone: String?
++    var phonePrice: String?
++    var phoneDate: Int32?
++    var usernames: [Username]?
++    var colors: Colors?
++    var channel: Channel?
++    var about: About?
++    var birthday: Birthday?
++    var rating: Rating?
++    /// The visual balance of the wallet in the profile, in nanograms.
++    var grams: String?
++    var card: Card?
++    /// The pinned gifts by their keys, real ones included.
++    var pinned: [String]?
++    var collections: [GiftCollection]?
++    /// Real gifts in those collections.
++    var loose: [SharedGift]?
++}
++
++private func isUsername(_ value: String) -> Bool {
++    return !value.isEmpty && value.count <= 32 && value.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 }
++}
++
++// MARK: - From the own look
++
++extension SharedLook {
++    /// `user` is the real account, `channel` the public name of the channel shown in the profile.
++    init(_ state: LocalVisuals.State, user: TelegramUser?, channel: String?) {
++        // Someone who hides the mark of the mod must not pass for another person: these need it next to them.
++        if state.showsBadge != false {
++            self.firstName = state.names.map { String(($0.firstName ?? "").prefix(64)) }
++            self.lastName = state.names.map { String(($0.lastName ?? "").prefix(64)) }
++            self.isVerified = state.isVerified ? true : nil
++            self.mark = state.verification.map { Mark(icon: "\($0.iconFileId)", text: String($0.description.prefix(256))) }
++            if let phone = state.phoneNumber, !phone.isEmpty {
++                self.phone = phone
++                self.phonePrice = state.phonePrice.map { "\($0)" }
++                self.phoneDate = state.phoneDate
++            }
++            if let user, state.usernames?.isEmpty == false || state.usernamePlaces != nil {
++                self.usernames = LocalVisuals.shownUsernames(user, state: state).filter(\.isActive).prefix(SharedLook.maxUsernames).map { item in
++                    let local = state.usernames?.first(where: { $0.name.lowercased() == item.username.lowercased() })
++                    return Username(name: item.username, price: local?.price.map { "\($0)" }, date: local?.date)
++                }
++            }
++        }
++        switch state.emojiStatus?.content {
++        case let .emoji(fileId):
++            self.status = Status(file: "\(fileId)")
++        case let .starGift(id, fileId, title, slug, patternFileId, innerColor, outerColor, patternColor, textColor):
++            self.status = Status(file: "\(fileId)", gift: Status.Gift(id: "\(id)", title: title, slug: slug, pattern: "\(patternFileId)", colors: [innerColor, outerColor, patternColor, textColor]))
++        case nil:
++            self.statusRemoved = state.emojiStatusRemoved == true ? true : nil
++        }
++        self.colors = state.colors.map { colors in
++            return Colors(
++                name: colors.nameColor,
++                collectible: colors.collectible.map { Colors.Collectible(id: "\($0.collectibleId)", emoji: "\($0.giftEmojiFileId)", background: "\($0.backgroundEmojiId)", accent: $0.accentColor, colors: $0.colors, darkAccent: $0.darkAccentColor, darkColors: $0.darkColors) },
++                nameEmoji: colors.backgroundEmojiId.map { "\($0)" },
++                profile: colors.profileColor,
++                profileEmoji: colors.profileBackgroundEmojiId.map { "\($0)" }
++            )
++        }
++        self.channel = channel.map { Channel(name: $0, subscribers: state.channelSubscribers) }
++        if state.aboutSet == true {
++            self.about = About(value: state.about.map { String($0.prefix(280)) })
++        }
++        if state.birthdaySet == true {
++            self.birthday = Birthday(day: state.birthday?.day, month: state.birthday?.month, year: state.birthday?.year)
++        }
++        self.rating = state.rating.map { Rating(start: $0.start.map { "\($0)" }, stars: $0.stars.map { "\($0)" }, next: $0.next.map { "\($0)" }) }
++        self.grams = state.ton.map { "\($0)" }
++
++        // Gifts hidden from the profile are not named here either.
++        let local = Dictionary(state.gifts.compactMap { item in item.gift.reference.map { ($0, item.gift) } }, uniquingKeysWith: { first, _ in first })
++        let hidden = Set((state.shownGifts ?? []).filter { !$0.isShown }.map(\.reference))
++        func shown(_ gift: ProfileGiftsContext.State.StarGift) -> ProfileGiftsContext.State.StarGift? {
++            guard let reference = gift.reference else {
++                return gift.savedToProfile ? gift : nil
++            }
++            if LocalVisuals.isLocal(reference) {
++                return local[reference].flatMap { $0.savedToProfile ? $0 : nil }
++            }
++            return hidden.contains(reference) || !gift.savedToProfile ? nil : gift
++        }
++        func key(_ gift: ProfileGiftsContext.State.StarGift) -> String {
++            return LocalVisuals.orderKey(gift.gift, date: gift.date)
++        }
++        self.pinned = state.pinnedGifts?.compactMap { shown($0.gift) }.map(key)
++
++        var loose: [SharedGift] = []
++        var known = Set<String>()
++        if state.ton != nil {
++            let card = LocalVisuals.profileCard(state, balance: 0)
++            self.card = Card(stickers: card.stickers.suffix(SharedLook.maxCardStickers).compactMap { item in
++                guard let slug = item.nft.gift?.slug else {
++                    return nil
++                }
++                let place = item.coordinates
++                let sticker = Card.Sticker(gift: slug, x: place.x, y: place.y, width: place.width, height: place.height, rotation: place.rotation, radius: place.cornerRadius)
++                // One bad number would keep the whole profile from being sent.
++                return sticker.isValid ? sticker : nil
++            }, background: card.backgroundNft?.gift?.slug)
++            // Seen on the card even when it is hidden from the profile; who gave it is not told.
++            let slugs = Set((self.card?.stickers.map(\.gift) ?? []) + [self.card?.background].compactMap { $0 })
++            for item in state.gifts where !item.gift.savedToProfile {
++                if case let .unique(gift) = item.gift.gift, slugs.contains(gift.slug), known.insert(key(item.gift)).inserted, let gift = SharedGift(item.gift.gift, from: nil, date: item.gift.date, text: nil, hidden: true, pinned: false) {
++                    loose.append(gift)
++                }
++            }
++            self.loose = loose.isEmpty ? nil : loose
++        }
++
++        let order = Dictionary((state.collectionOrder ?? []).enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
++        let collections = (state.collections ?? []).filter { LocalVisuals.isLocalCollection($0.id) && $0.isDeleted != true }.enumerated().sorted(by: { lhs, rhs in
++            return (order[lhs.element.id] ?? Int.max, lhs.offset) < (order[rhs.element.id] ?? Int.max, rhs.offset)
++        }).map(\.element)
++        guard !collections.isEmpty else {
++            return
++        }
++        self.collections = collections.prefix(SharedLook.maxCollections).map { collection in
++            let gifts = collection.gifts.compactMap(shown).prefix(SharedProfile.maxGifts)
++            for gift in gifts where !LocalVisuals.isLocal(gift.reference) && loose.count < SharedLook.maxLooseGifts && known.insert(key(gift)).inserted {
++                if let item = SharedGift(gift.gift, from: gift.fromPeer?.id.toInt64(), date: gift.date, text: gift.text, hidden: gift.nameHidden, pinned: false) {
++                    loose.append(item)
++                }
++            }
++            return GiftCollection(title: String(collection.title.prefix(64)), keys: gifts.map(key))
++        }
++        self.loose = loose.isEmpty ? nil : loose
++    }
++}
++
++// MARK: - To the look of another person
++
++extension SharedLook {
++    /// The values come from someone else, so they are cut to what Telegram itself allows. No gifts: these are resolved apart.
++    func state(peerId: PeerId, level: Int32?, showsName: Bool) -> LocalVisuals.State {
++        var state = LocalVisuals.State()
++        state.isEnabled = true
++        if showsName, let firstName = self.firstName, !firstName.isEmpty {
++            state.names = LocalVisuals.Names(firstName: String(firstName.prefix(64)), lastName: self.lastName.map { String($0.prefix(64)) })
++        }
++        state.isVerified = self.isVerified == true
++        if let mark = self.mark, let icon = Int64(mark.icon) {
++            // An id from someone else is not to be trusted; nothing here opens the bot.
++            state.verification = PeerVerification(botId: peerId, iconFileId: icon, description: String(mark.text.prefix(256)), descriptionEntities: [])
++        }
++        if let status = self.status, let file = Int64(status.file) {
++            if let gift = status.gift, let id = Int64(gift.id), let pattern = Int64(gift.pattern), gift.colors.count == 4 {
++                state.emojiStatus = PeerEmojiStatus(content: .starGift(id: id, fileId: file, title: String(gift.title.prefix(64)), slug: String(gift.slug.prefix(64)), patternFileId: pattern, innerColor: gift.colors[0], outerColor: gift.colors[1], patternColor: gift.colors[2], textColor: gift.colors[3]), expirationDate: nil)
++            } else if status.gift == nil {
++                state.emojiStatus = PeerEmojiStatus(content: .emoji(fileId: file), expirationDate: nil)
++            }
++        } else if self.statusRemoved == true {
++            state.emojiStatusRemoved = true
++        }
++        if let phone = self.phone, !phone.isEmpty, phone.count <= 20, phone.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) {
++            state.phoneNumber = phone
++            state.phonePrice = self.phonePrice.flatMap { Int64($0) }
++            state.phoneDate = self.phoneDate
++        }
++        state.usernames = self.usernames?.prefix(SharedLook.maxUsernames).filter { isUsername($0.name) }.map { LocalVisuals.Username(name: $0.name, price: $0.price.flatMap { Int64($0) }, date: $0.date) }
++        if let colors = self.colors {
++            var value = LocalVisuals.Colors(nameColor: colors.name, collectible: nil, backgroundEmojiId: colors.nameEmoji.flatMap { Int64($0) }, profileColor: colors.profile, profileBackgroundEmojiId: colors.profileEmoji.flatMap { Int64($0) })
++            if let item = colors.collectible, let id = Int64(item.id), let emoji = Int64(item.emoji), let background = Int64(item.background), (1 ... 8).contains(item.colors.count), (item.darkColors?.count ?? 1) <= 8 {
++                value.collectible = PeerCollectibleColor(collectibleId: id, giftEmojiFileId: emoji, backgroundEmojiId: background, accentColor: item.accent, colors: item.colors, darkAccentColor: item.darkAccent, darkColors: item.darkColors)
++            }
++            state.colors = value
++        }
++        if let about = self.about {
++            state.aboutSet = true
++            state.about = about.value.map { String($0.prefix(280)) }
++        }
++        if let birthday = self.birthday {
++            state.birthdaySet = true
++            if let day = birthday.day, let month = birthday.month, (1 ... 31).contains(day), (1 ... 12).contains(month) {
++                state.birthday = TelegramBirthday(day: day, month: month, year: birthday.year)
++            }
++        }
++        state.ratingLevel = level
++        if let rating = self.rating {
++            var value = LocalVisuals.Rating()
++            value.start = rating.start.flatMap { Int64($0) }
++            value.stars = rating.stars.flatMap { Int64($0) }
++            value.next = rating.next.flatMap { Int64($0) }
++            state.rating = value
++        }
++        state.ton = self.grams.flatMap { Int64($0) }.flatMap { $0 >= 0 ? $0 : nil }
++        return state
++    }
++
++    /// `gifts` are the resolved ones, `loose` included.
++    func collections(gifts: [LocalVisuals.Gift]) -> [LocalVisuals.Collection] {
++        let known = Dictionary(gifts.map { (LocalVisuals.orderKey($0.gift.gift, date: $0.gift.date), $0.gift) }, uniquingKeysWith: { first, _ in first })
++        return (self.collections ?? []).prefix(SharedLook.maxCollections).enumerated().compactMap { index, item in
++            let gifts = item.keys.prefix(SharedProfile.maxGifts).compactMap { known[$0] }
++            guard !gifts.isEmpty else {
++                return nil
++            }
++            return LocalVisuals.Collection(id: LocalVisuals.firstCollectionId + Int32(index), title: String(item.title.prefix(64)), gifts: gifts)
++        }
++    }
++
++    /// nil from a version that did not send it: the real card stays.
++    func profileCard(gifts: [LocalVisuals.Gift]) -> WalletCard? {
++        guard let card = self.card else {
++            return nil
++        }
++        var known: [String: StarGift.UniqueGift] = [:]
++        for item in gifts {
++            if case let .unique(gift) = item.gift.gift {
++                known[gift.slug] = gift
++            }
++        }
++        func nft(_ slug: String) -> WalletNftItem? {
++            return known[slug].map { gift in
++                return WalletNftItem(collectionAddress: nil, address: "visual-\(gift.slug)", ownerAddress: LocalVisuals.walletAddress, index: "\(gift.number)", name: "\(gift.title) #\(gift.number)", description: nil, image: nil, imageSmall: nil, contentUrl: nil, lottie: nil, attributes: nil, extra: nil, gift: gift)
++            }
++        }
++        let stickers = card.stickers.prefix(SharedLook.maxCardStickers).filter(\.isValid).compactMap { item in
++            return nft(item.gift).map { WalletCard.Sticker(coordinates: MediaArea.Coordinates(x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation, cornerRadius: item.radius), nft: $0) }
++        }
++        return WalletCard(address: LocalVisuals.walletAddress, balance: 0, stickers: stickers, backgroundNft: card.background.flatMap(nft))
++    }
++
++    var channelName: String? {
++        return self.channel.flatMap { isUsername($0.name) ? $0.name : nil }
++    }
++}
++
++// MARK: - Showing it
++
++extension LocalVisuals {
++    /// The look of another person; nil for accounts of this device with visuals of their own.
++    func sharedLook(_ peerId: PeerId) -> State? {
++        return self.isOwnLook(peerId) ? nil : LocalVisualsHub.shared.profile(peerId)?.look
++    }
++
++    /// Whether the number in the profile of another person is drawn: it must not go out as a contact.
++    public func hasSharedPhone(peerId: PeerId) -> Bool {
++        return self.sharedLook(peerId)?.phoneNumber != nil
++    }
++
++    /// The channel in the profile of another person with the mod.
++    public func sharedChannel(peerId: PeerId) -> TelegramPersonalChannel? {
++        guard let look = self.sharedLook(peerId), let channelId = look.channelId else {
++            return nil
++        }
++        return TelegramPersonalChannel(peerId: PeerId(channelId), subscriberCount: look.channelSubscribers, topMessageId: nil)
++    }
++
++    public func sharedChannelSignal(peerId: PeerId) -> Signal<TelegramPersonalChannel?, NoError> {
++        return LocalVisualsHub.shared.profileUpdates
++        |> map { _ in self.sharedChannel(peerId: peerId) }
++        |> distinctUntilChanged
++    }
++
++    /// As its owner pinned them: the server knows only the ones pinned for real.
++    func pinnedShared(_ value: ProfileGiftsContext.State, keys: [String]) -> ProfileGiftsContext.State {
++        let pinned = Set(keys)
++        func arranged(_ gifts: [ProfileGiftsContext.State.StarGift]) -> [ProfileGiftsContext.State.StarGift] {
++            let result = gifts.map { gift -> ProfileGiftsContext.State.StarGift in
++                let isPinned = pinned.contains(LocalVisuals.orderKey(gift.gift, date: gift.date))
++                return isPinned == gift.pinnedToTop ? gift : gift.withPinnedToTop(isPinned)
++            }
++            guard value.sorting == .date, result != gifts else {
++                return result
++            }
++            return result.enumerated().sorted(by: { lhs, rhs in
++                return lhs.element.date == rhs.element.date ? lhs.offset < rhs.offset : lhs.element.date > rhs.element.date
++            }).map(\.element)
++        }
++        var result = value
++        result.gifts = arranged(value.gifts)
++        result.filteredGifts = arranged(value.filteredGifts)
++        return result
++    }
++
++    static func pinnedFirst(_ gifts: [ProfileGiftsContext.State.StarGift], keys: [String]) -> [ProfileGiftsContext.State.StarGift] {
++        let places = Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
++        let top = gifts.filter(\.pinnedToTop).enumerated().sorted(by: { lhs, rhs in
++            let left = places[self.orderKey(lhs.element.gift, date: lhs.element.date)] ?? Int.max
++            let right = places[self.orderKey(rhs.element.gift, date: rhs.element.date)] ?? Int.max
++            return (left, lhs.offset) < (right, rhs.offset)
++        }).map(\.element)
++        return top + gifts.filter { !$0.pinnedToTop }
++    }
++
++    func sharedCollections(_ real: [StarGiftCollection], peerId: PeerId) -> [StarGiftCollection] {
++        guard let state = self.sharedCollectionState(peerId) else {
++            return real
++        }
++        return self.collections(real, state: state)
++    }
++
++    func sharedCollectionState(_ peerId: PeerId) -> State? {
++        guard let profile = LocalVisualsHub.shared.profile(peerId), !profile.collections.isEmpty else {
++            return nil
++        }
++        var state = State()
++        state.isEnabled = true
++        state.gifts = profile.gifts + profile.loose
++        state.collections = profile.collections
++        return state
++    }
++}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
 new file mode 100644
-index 00000000..ceed606d
+index 00000000..7f6d4aed
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsMarket.swift
 @@ -0,0 +1,537 @@
@@ -6573,7 +7429,7 @@ index 00000000..ceed606d
 +// MARK: - Collections
 +
 +extension LocalVisuals {
-+    private static let firstCollectionId: Int32 = 1_900_000_000
++    static let firstCollectionId: Int32 = 1_900_000_000
 +
 +    static func isLocalCollection(_ id: Int32) -> Bool {
 +        return id >= self.firstCollectionId
@@ -7385,7 +8241,7 @@ index 00000000..2992ef9a
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift
 new file mode 100644
-index 00000000..b396a443
+index 00000000..1d8a561a
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsPrice.swift
 @@ -0,0 +1,284 @@
@@ -7660,7 +8516,7 @@ index 00000000..b396a443
 +                return nil
 +            }
 +            return gift.valueAmount
-+        }.first
++        }.first ?? LocalVisualsHub.shared.sharedValue(slug: slug)
 +        guard let value else {
 +            return info
 +        }
@@ -8581,10 +9437,10 @@ index 00000000..076d34df
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
 new file mode 100644
-index 00000000..16e4e120
+index 00000000..ca63ee64
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsShared.swift
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,388 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -8603,6 +9459,49 @@ index 00000000..16e4e120
 +    }
 +
 +    static let maxReceivedIds = 500
++
++    /// A gift or a transfer on its way to the server.
++    struct PendingEvent: Codable, Equatable {
++        var id: String
++        var toPeerId: Int64
++        var date: Int32
++        /// JSON, the way it travels.
++        var payload: String
++
++        var event: SharedEvent? {
++            return try? JSONDecoder().decode(SharedEvent.self, from: Data(self.payload.utf8))
++        }
++    }
++
++    private static let maxPendingEvents = 200
++    private static let pendingPeriod: Int32 = 30 * 24 * 60 * 60
++
++    func addPendingEvent(peerId: PeerId, toPeerId: PeerId, event: SharedEvent) {
++        guard toPeerId.namespace == Namespaces.Peer.CloudUser, let data = try? JSONEncoder().encode(event), let payload = String(data: data, encoding: .utf8) else {
++            return
++        }
++        self.update(peerId: peerId) { state in
++            let item = PendingEvent(id: UUID().uuidString, toPeerId: toPeerId.toInt64(), date: LocalVisuals.timestamp(), payload: payload)
++            state.pendingEvents = Array(((state.pendingEvents ?? []) + [item]).suffix(LocalVisuals.maxPendingEvents))
++        }
++    }
++
++    func removePendingEvent(peerId: PeerId, id: String) {
++        self.update(peerId: peerId) { state in
++            let left = (state.pendingEvents ?? []).filter { $0.id != id }
++            state.pendingEvents = left.isEmpty ? nil : left
++        }
++    }
++
++    func pendingEvents(peerId: PeerId) -> [PendingEvent] {
++        let items = self.state(peerId: peerId).pendingEvents ?? []
++        let minDate = LocalVisuals.timestamp() - LocalVisuals.pendingPeriod
++        let current = items.filter { $0.date >= minDate }
++        for item in items where item.date < minDate {
++            self.removePendingEvent(peerId: peerId, id: item.id)
++        }
++        return current
++    }
 +
 +    func isSharing(_ peerId: PeerId) -> Bool {
 +        let state = self.state(peerId: peerId)
@@ -8681,6 +9580,7 @@ index 00000000..16e4e120
 +        guard let model, let pattern, let backdrop else {
 +            return nil
 +        }
++        let worth = value.value.flatMap { $0.isValid ? $0 : nil }
 +        return StarGift.UniqueGift(
 +            id: Int64.random(in: 1 ... Int64.max),
 +            giftId: giftId,
@@ -8694,9 +9594,9 @@ index 00000000..16e4e120
 +            resellAmounts: nil,
 +            resellForTonOnly: false,
 +            releasedBy: nil,
-+            valueAmount: nil,
-+            valueCurrency: nil,
-+            valueUsdAmount: nil,
++            valueAmount: worth?.amount,
++            valueCurrency: worth?.currency,
++            valueUsdAmount: worth?.usd,
 +            flags: [],
 +            themePeerId: nil,
 +            peerColor: nil,
@@ -8747,7 +9647,16 @@ index 00000000..16e4e120
 +        guard let shared = event.gift else {
 +            return .single(true)
 +        }
-+        return self.resolve(account: account, gifts: [shared], owner: peerId)
++        let resolved = self.resolve(account: account, gifts: [shared], owner: peerId)
++        |> mapToSignal { gifts -> Signal<[Gift], NoError> in
++            guard gifts.isEmpty, shared.unique == nil else {
++                return .single(gifts)
++            }
++            // The catalog has not been loaded on this device, or it is older than the gift.
++            return (synchronizeStarGiftsOnce(postbox: account.postbox, network: account.network, accountPeerId: peerId, sendsHash: false) |> mapToSignal { _ -> Signal<[Gift], NoError> in .complete() })
++            |> then(deferred { self.resolve(account: account, gifts: [shared], owner: peerId) })
++        }
++        return resolved
 +        |> mapToSignal { gifts -> Signal<Bool, NoError> in
 +            guard let gift = gifts.first?.gift.gift else {
 +                return .single(false)
@@ -8833,17 +9742,21 @@ index 00000000..16e4e120
 +        if !gifts.isEmpty {
 +            result = result.withUpdatedStarGiftsCount((result.starGiftsCount ?? 0) + Int32(gifts.count))
 +        }
-+        let grams = self.sentGrams(to: peerId)
-+        if grams > 0 {
++        let look = self.sharedLook(peerId)
++        // Their own balance already has what came from here.
++        let grams = look?.ton ?? self.sentGrams(to: peerId)
++        if grams > 0 || look?.ton != nil {
 +            let card = result.walletCard
 +            result = result.withUpdatedWalletCard(WalletCard(
 +                address: card?.address ?? LocalVisuals.walletAddress,
-+                balance: LocalVisuals.sum(card?.balance ?? 0, grams),
-+                stickers: card?.stickers ?? [],
-+                backgroundNft: card?.backgroundNft
++                balance: look?.ton ?? LocalVisuals.sum(card?.balance ?? 0, grams),
++                stickers: look?.profileCard?.stickers ?? card?.stickers ?? [],
++                backgroundNft: look?.profileCard.map(\.backgroundNft) ?? card?.backgroundNft
 +            ))
 +        }
-+        if let level = LocalVisualsHub.shared.profile(peerId)?.level {
++        if let look {
++            result = LocalVisuals.withVerification(self.decorateProfile(result, state: look), state: look, peerId: peerId)
++        } else if let level = LocalVisualsHub.shared.profile(peerId)?.level {
 +            var state = State()
 +            state.ratingLevel = level
 +            result = self.decorateProfile(result, state: state)
@@ -8851,17 +9764,31 @@ index 00000000..16e4e120
 +        return result
 +    }
 +
-+    func applyShared(_ value: ProfileGiftsContext.State, peerId: PeerId, accountPeerId: PeerId, isCollection: Bool) -> ProfileGiftsContext.State {
-+        let gifts = isCollection ? [] : self.addedGifts(peerId, accountPeerId: accountPeerId)
-+        let order = isCollection ? nil : LocalVisualsHub.shared.profile(peerId)?.order
-+        guard !gifts.isEmpty || order != nil else {
++    func applyShared(_ value: ProfileGiftsContext.State, peerId: PeerId, accountPeerId: PeerId, collectionId: Int32?) -> ProfileGiftsContext.State {
++        if let collectionId {
++            guard LocalVisuals.isLocalCollection(collectionId), let state = self.sharedCollectionState(peerId) else {
++                return value
++            }
++            var result = self.apply(value, collectionId: collectionId, state: state)
++            result.gifts = result.gifts.map(LocalVisuals.withoutOwnerActions)
++            result.filteredGifts = result.filteredGifts.map(LocalVisuals.withoutOwnerActions)
++            return result
++        }
++        let gifts = self.addedGifts(peerId, accountPeerId: accountPeerId)
++        let order = LocalVisualsHub.shared.profile(peerId)?.order
++        let pinned = LocalVisualsHub.shared.profile(peerId)?.pinned
++        guard !gifts.isEmpty || order != nil || pinned != nil else {
 +            return value
 +        }
 +        var state = State()
 +        state.isEnabled = true
 +        state.gifts = gifts
 +        state.giftOrder = order
-+        var result = self.apply(value, state: state)
++        var result = self.apply(pinned.map { self.pinnedShared(value, keys: $0) } ?? value, state: state)
++        if let pinned {
++            result.gifts = LocalVisuals.pinnedFirst(result.gifts, keys: pinned)
++            result.filteredGifts = LocalVisuals.pinnedFirst(result.filteredGifts, keys: pinned)
++        }
 +        if peerId != accountPeerId {
 +            result.gifts = result.gifts.map(LocalVisuals.withoutOwnerActions)
 +            result.filteredGifts = result.filteredGifts.map(LocalVisuals.withoutOwnerActions)
@@ -8904,7 +9831,7 @@ index 00000000..16e4e120
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..0578e5ad
+index 00000000..039cef69
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 @@ -0,0 +1,98 @@
@@ -8914,7 +9841,7 @@ index 00000000..0578e5ad
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.7"
++    public static let version = "1.7.1"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -9008,10 +9935,10 @@ index 00000000..0578e5ad
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift
 new file mode 100644
-index 00000000..773fd0e2
+index 00000000..e8b3b22f
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpgrade.swift
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,99 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -9037,8 +9964,13 @@ index 00000000..773fd0e2
 +        return current?.stars ?? gift.upgradeStars
 +    }
 +
++    /// What the other side refuses concerns real gifts: the sold out ones stay in the list.
++    public func keepsInList(_ gift: StarGift.Gift, accountPeerId: PeerId) -> Bool {
++        return gift.soldOut != nil && self.enabledState(accountPeerId) != nil
++    }
++
 +    /// The gift as the shop sold it before it ran out. Visual Stars buy it at the first price;
-+    /// the bought gift keeps the real numbers.
++    /// the bought gift keeps the real numbers. The ribbon still says that it is sold out.
 +    public func onSale(_ gift: StarGift.Gift, accountPeerId: PeerId, isPremium: Bool) -> StarGift.Gift {
 +        guard self.enabledState(accountPeerId) != nil, let availability = gift.availability else {
 +            return gift
@@ -9055,7 +9987,7 @@ index 00000000..773fd0e2
 +            price: gift.price,
 +            convertStars: gift.convertStars,
 +            availability: StarGift.Gift.Availability(remains: max(1, availability.remains), total: availability.total, resale: availability.resale, minResaleStars: availability.minResaleStars),
-+            soldOut: nil,
++            soldOut: gift.soldOut,
 +            flags: flags,
 +            upgradeStars: gift.upgradeStars,
 +            releasedBy: gift.releasedBy,
@@ -9108,10 +10040,10 @@ index 00000000..773fd0e2
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift
 new file mode 100644
-index 00000000..3d51e2b4
+index 00000000..347fcc29
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUsernames.swift
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,110 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -9168,6 +10100,7 @@ index 00000000..3d51e2b4
 +        guard state.isEnabled else {
 +            return peer
 +        }
++        LocalVisualsHub.shared.keepRealNames(user)
 +        return .user(user.withUpdatedUsernames(LocalVisuals.shownUsernames(user, state: state)))
 +    }
 +
@@ -9223,10 +10156,10 @@ index 00000000..3d51e2b4
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift
 new file mode 100644
-index 00000000..375ef63e
+index 00000000..4c9f68bf
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsWire.swift
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,160 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -9268,6 +10201,32 @@ index 00000000..375ef63e
 +        var model: String
 +        var pattern: String
 +        var backdrop: String
++        var value: Value?
++    }
++
++    /// What the gift is worth, in the smallest units of the currency.
++    struct Value: Codable, Equatable {
++        var amount: Int64
++        var currency: String
++        var usd: Int64?
++
++        init?(amount: Int64?, currency: String?, usd: Int64?) {
++            guard let amount, let currency else {
++                return nil
++            }
++            self.amount = amount
++            self.currency = currency
++            self.usd = usd
++            if !self.isValid {
++                return nil
++            }
++        }
++
++        /// Limits for values written by someone else.
++        var isValid: Bool {
++            let range: ClosedRange<Int64> = 1 ... 1_000_000_000_000
++            return range.contains(self.amount) && (self.usd.map(range.contains) ?? true) && self.currency.utf8.count == 3 && self.currency.utf8.allSatisfy { (65 ... 90).contains($0) }
++        }
 +    }
 +
 +    @ExactInt64 var giftId: Int64
@@ -9302,7 +10261,7 @@ index 00000000..375ef63e
 +                return nil
 +            }
 +            self.giftId = value.giftId
-+            self.unique = Unique(slug: value.slug, title: value.title, number: value.number, issued: value.availability.issued, total: value.availability.total, model: model, pattern: pattern, backdrop: backdrop)
++            self.unique = Unique(slug: value.slug, title: value.title, number: value.number, issued: value.availability.issued, total: value.availability.total, model: model, pattern: pattern, backdrop: backdrop, value: Value(amount: value.valueAmount, currency: value.valueCurrency, usd: value.valueUsdAmount))
 +        }
 +        // A hidden sender stays hidden: the id does not leave the device.
 +        self.from = hidden ? nil : from
@@ -9318,13 +10277,14 @@ index 00000000..375ef63e
 +    var order: SharedOrder?
 +    var premium: Bool?
 +    var level: Int32?
++    var look: SharedLook?
 +
 +    static let maxGifts = 300
 +
 +    init() {
 +    }
 +
-+    init(_ state: LocalVisuals.State) {
++    init(_ state: LocalVisuals.State, user: TelegramUser?, channel: String?) {
 +        // Gifts hidden from the profile are not shown to others, as in the original.
 +        self.gifts = state.gifts.filter(\.gift.savedToProfile).prefix(SharedProfile.maxGifts).compactMap { item in
 +            return SharedGift(item.gift.gift, from: item.fromPeerId, date: item.gift.date, text: item.gift.text, hidden: item.gift.nameHidden, pinned: item.gift.pinnedToTop)
@@ -9332,6 +10292,7 @@ index 00000000..375ef63e
 +        self.order = state.giftOrder?.shared(state)
 +        self.premium = state.isPremium ? true : nil
 +        self.level = state.ratingLevel
++        self.look = SharedLook(state, user: user, channel: channel)
 +    }
 +}
 +
@@ -9826,7 +10787,7 @@ index 50f66917..aabd8c4a 100644
          return _internal_parseInputInvoice(transaction: transaction, source: source)
      }
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
-index 1a515ef4..3f442a19 100644
+index 1a515ef4..60c13f52 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGifts.swift
 @@ -1564,6 +1564,10 @@ func managedStarGiftsUpdates(postbox: Postbox, network: Network, accountPeerId:
@@ -9952,7 +10913,7 @@ index 1a515ef4..3f442a19 100644
 +    
 +    private func makeVisual(_ state: ProfileGiftsContext.State) -> ProfileGiftsContext.State {
 +        guard self.isVisualTarget else {
-+            return LocalVisuals.shared.applyShared(state, peerId: self.peerId, accountPeerId: self.account.peerId, isCollection: self.collectionId != nil)
++            return LocalVisuals.shared.applyShared(state, peerId: self.peerId, accountPeerId: self.account.peerId, collectionId: self.collectionId)
 +        }
 +        let visuals = LocalVisuals.shared.state(peerId: self.peerId)
 +        if let collectionId = self.collectionId {
@@ -10341,16 +11302,23 @@ index 1a515ef4..3f442a19 100644
              }
              listingPrice = uniqueGift.resellAmounts?.first(where: { $0.currency == .stars })
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftsCollections.swift b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftsCollections.swift
-index 80b367bb..169aa294 100644
+index 80b367bb..5aff6e2a 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftsCollections.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Payments/StarGiftsCollections.swift
-@@ -316,7 +316,23 @@ public final class ProfileGiftsCollectionsContext {
+@@ -316,7 +316,30 @@ public final class ProfileGiftsCollectionsContext {
      
      private let stateValue = Promise<State>()
      public var state: Signal<State, NoError> {
 -        return self.stateValue.get()
 +        guard self.peerId == self.account.peerId else {
-+            return self.stateValue.get()
++            let peerId = self.peerId
++            return combineLatest(queue: Queue.mainQueue(), self.stateValue.get(), LocalVisualsHub.shared.profileUpdates)
++            |> map { state, _ in
++                var state = state
++                state.collections = LocalVisuals.shared.sharedCollections(state.collections, peerId: peerId)
++                return state
++            }
++            |> distinctUntilChanged
 +        }
 +        return combineLatest(queue: Queue.mainQueue(), self.stateValue.get(), LocalVisuals.shared.signal(peerId: self.peerId))
 +        |> map { state, visuals in
@@ -10369,7 +11337,7 @@ index 80b367bb..169aa294 100644
      }
      
      public init(account: Account, peerId: EnginePeer.Id, allGiftsContext: ProfileGiftsContext?) {
-@@ -360,6 +376,9 @@ public final class ProfileGiftsCollectionsContext {
+@@ -360,6 +383,9 @@ public final class ProfileGiftsCollectionsContext {
      }
      
      public func createCollection(title: String, starGifts: [ProfileGiftsContext.State.StarGift]) -> Signal<StarGiftCollection?, NoError> {
@@ -10379,7 +11347,7 @@ index 80b367bb..169aa294 100644
          return _internal_createStarGiftCollection(account: self.account, peerId: self.peerId, title: title, starGifts: starGifts)
          |> deliverOn(self.queue)
          |> beforeNext { [weak self] collection in
-@@ -375,6 +394,11 @@ public final class ProfileGiftsCollectionsContext {
+@@ -375,6 +401,11 @@ public final class ProfileGiftsCollectionsContext {
      }
      
      public func updateCollection(id: Int32, actions: [UpdateAction]) -> Signal<StarGiftCollection?, NoError> {
@@ -10391,7 +11359,7 @@ index 80b367bb..169aa294 100644
          let giftsContext = self.giftsContextForCollection(id: id)
          return _internal_updateStarGiftCollection(account: self.account, peerId: self.peerId, collectionId: id, giftsContext: giftsContext, allGiftsContext: self.allGiftsContext, actions: actions)
          |> deliverOn(self.queue)
-@@ -410,6 +434,12 @@ public final class ProfileGiftsCollectionsContext {
+@@ -410,6 +441,12 @@ public final class ProfileGiftsCollectionsContext {
      
      public func reorderCollections(order: [Int32]) -> Signal<Bool, NoError> {
          let peerId = self.peerId
@@ -10404,7 +11372,7 @@ index 80b367bb..169aa294 100644
          return _internal_reorderStarGiftCollections(account: self.account, peerId: peerId, order: order)
          |> deliverOn(self.queue)
          |> afterNext { [weak self] collection in
-@@ -433,6 +463,11 @@ public final class ProfileGiftsCollectionsContext {
+@@ -433,6 +470,11 @@ public final class ProfileGiftsCollectionsContext {
      }
      
      public func deleteCollection(id: Int32) -> Signal<Bool, NoError> {
@@ -11106,7 +12074,7 @@ index 6a4bec26..01b1f439 100644
              
              if let outline = component.outline {
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift b/submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift
-index 8926a20a..77981470 100644
+index 8926a20a..0380d1b6 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift
 @@ -234,7 +234,7 @@ final class GiftOptionsScreenComponent: Component {
@@ -11134,6 +12102,26 @@ index 8926a20a..77981470 100644
                          self._effectiveStarGifts = (filteredGifts, self.starsFilter, state.starGiftsVersion)
                          return filteredGifts
                      }
+@@ -689,7 +698,8 @@ final class GiftOptionsScreenComponent: Component {
+                         switch gift {
+                         case let .generic(gift):
+                             if let _ = gift.soldOut {
+-                                if let availability = gift.availability, availability.resale > 0 {
++                                // One sold here at its own price has some left; see `onSale`.
++                                if let availability = gift.availability, availability.resale > 0, availability.remains == 0 {
+                                     ribbon = GiftItemComponent.Ribbon(
+                                         text: environment.strings.Gift_Options_Gift_Resale,
+                                         color: .green
+@@ -2006,6 +2016,9 @@ final class GiftOptionsScreenComponent: Component {
+                 if let disallowedGifts = self.disallowedGifts, !disallowedGifts.isEmpty {
+                     filteredStarGifts = filteredStarGifts?.filter { gift in
+                         if case let .generic(gift) = gift {
++                            if peerId.namespace != Namespaces.Peer.CloudChannel, LocalVisuals.shared.keepsInList(gift, accountPeerId: context.account.peerId) {
++                                return true
++                            }
+                             if disallowedGifts.contains(.unlimited) {
+                                 if gift.availability == nil {
+                                     return false
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift b/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift
 index 7ff1edc6..ea4b886a 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewBuyGift.swift
@@ -11410,7 +12398,7 @@ index c934a5cb..c3806b69 100644
                          }
                          return nil
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
-index 31b6b81c..efc56830 100644
+index 31b6b81c..9c8a74a8 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift
 @@ -527,10 +527,10 @@ public final class PeerInfoScreenData {
@@ -11426,7 +12414,7 @@ index 31b6b81c..efc56830 100644
          self.firstWelcomeMessageText = firstWelcomeMessageText
          self.status = status
          self.peerNotificationSettings = peerNotificationSettings
-@@ -773,7 +773,20 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
+@@ -773,7 +773,23 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
          return .single(.known(nil))
      }
      
@@ -11441,14 +12429,17 @@ index 31b6b81c..efc56830 100644
 +            return .known(TelegramPersonalChannel(peerId: EnginePeer.Id(channelId), subscriberCount: state.channelSubscribers, topMessageId: nil))
 +        }
 +    } else {
-+        shownChannel = personalChannel
++        shownChannel = combineLatest(personalChannel, LocalVisuals.shared.sharedChannelSignal(peerId: peerId))
++        |> map { value, channel in
++            return channel.flatMap { .known($0) } ?? value
++        }
 +    }
 +    
 +    return shownChannel
      |> distinctUntilChanged
      |> mapToSignal { personalChannel -> Signal<PeerInfoPersonalChannelData?, NoError> in
          guard case let .known(personalChannelValue) = personalChannel, let personalChannelValue else {
-@@ -822,7 +835,10 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
+@@ -822,7 +838,12 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
                  }
                  
                  var mappedParticipantCount: Int?
@@ -11456,11 +12447,13 @@ index 31b6b81c..efc56830 100644
 +                let visuals = LocalVisuals.shared.state(peerId: context.account.peerId)
 +                if peerId == context.account.peerId, visuals.isEnabled, visuals.channelId != nil, let subscriberCount = visuals.channelSubscribers {
 +                    mappedParticipantCount = Int(subscriberCount)
++                } else if peerId != context.account.peerId, let subscriberCount = LocalVisuals.shared.sharedChannel(peerId: peerId)?.subscriberCount {
++                    mappedParticipantCount = Int(subscriberCount)
 +                } else if let participantCount {
                      mappedParticipantCount = participantCount
                  } else if let subscriberCount = personalChannelValue.subscriberCount {
                      mappedParticipantCount = Int(subscriberCount)
-@@ -997,7 +1013,7 @@ public func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePe
+@@ -997,7 +1018,7 @@ public func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePe
      }
      
      return combineLatest(
@@ -11469,7 +12462,7 @@ index 31b6b81c..efc56830 100644
          accountsAndPeers,
          activeSessionsContextAndCount,
          privacySettings,
-@@ -1596,7 +1612,7 @@ public func peerInfoScreenData(
+@@ -1596,7 +1617,7 @@ public func peerInfoScreenData(
              let forcedLinkedCommunityId = Atomic<EnginePeer.Id?>(value: nil)
              
              return combineLatest(
@@ -11478,7 +12471,7 @@ index 31b6b81c..efc56830 100644
                  peerInfoAvailableMediaPanes(context: context, peerId: peerId, chatLocation: chatLocation, isMyProfile: isMyProfile, chatLocationContextHolder: chatLocationContextHolder, sharedMediaFromForumTopic: sharedMediaFromForumTopic),
                  context.engine.data.subscribe(TelegramEngine.EngineData.Item.NotificationSettings.Global()),
                  secretChatKeyFingerprint,
-@@ -1624,7 +1640,7 @@ public func peerInfoScreenData(
+@@ -1624,7 +1645,7 @@ public func peerInfoScreenData(
                  var availablePanes = availablePanes
                  if isMyProfile {
                      availablePanes?.insert(.stories, at: 0)
@@ -11487,7 +12480,16 @@ index 31b6b81c..efc56830 100644
                          if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {
                              availablePanes?.insert(.gifts, at: 1)
                          }
-@@ -1931,7 +1947,7 @@ public func peerInfoScreenData(
+@@ -1637,7 +1658,7 @@ public func peerInfoScreenData(
+                         availablePanes?.insert(.stories, at: 0)
+                     }
+                     
+-                    if availablePanes != nil, profileGiftsContext != nil, let cachedData = peerView.cachedData as? CachedUserData, peerView.peerId != context.account.peerId {
++                    if availablePanes != nil, profileGiftsContext != nil, let cachedData = LocalVisuals.shared.decorate(peerView.cachedData, peerId: peerId) as? CachedUserData, peerView.peerId != context.account.peerId {
+                         if let starGiftsCount = cachedData.starGiftsCount, starGiftsCount > 0 {
+                             availablePanes?.insert(.gifts, at: hasStories ? 1 : 0)
+                         }
+@@ -1931,7 +1952,7 @@ public func peerInfoScreenData(
              let didRefreshWelcomeMessages = Atomic<Bool>(value: false)
              
              return combineLatest(
@@ -11645,7 +12647,7 @@ index e0f1b153..f9e843e0 100644
              case .emojiStatus:
                  let iconFrame = self.titleStatusIconView.convert(self.titleStatusIconView.bounds, to: self.view)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
-index 7dcf0dc0..ea848a0d 100644
+index 7dcf0dc0..e52e37fa 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 @@ -444,6 +444,20 @@ func infoItems(
@@ -11669,6 +12671,19 @@ index 7dcf0dc0..ea848a0d 100644
          if !isMyProfile {
              if !data.isContact, user.botInfo == nil {
                  items[currentPeerInfoSection]!.append(PeerInfoScreenActionItem(id: ItemAddToContacts, text: presentationData.strings.PeerInfo_AddToContacts, action: {
+@@ -619,8 +633,10 @@ func infoItems(
+                 }
+                                 
+                 if let verification = (data.cachedData as? CachedUserData)?.verification {
+-                    let attributedPrefix = NSMutableAttributedString(string: "  ")
+-                    attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: verification.iconFileId, file: nil), range: NSMakeRange(0, 1))
++                    let attributedPrefix = NSMutableAttributedString(string: verification.iconFileId == 0 ? "" : "  ")
++                    if verification.iconFileId != 0 {
++                        attributedPrefix.addAttribute(ChatTextInputAttributes.customEmoji, value: ChatTextInputTextCustomEmojiAttribute(interactivelySelectedFromPackId: nil, fileId: verification.iconFileId, file: nil), range: NSMakeRange(0, 1))
++                    }
+                     
+                     items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemVerification, text: verification.description, entities: peerVerificationDescriptionEntities(verification), attributedPrefix: attributedPrefix, useAccentLinkColor: false, linkAction: { action in
+                         if case let .tap(url) = action, let navigationController = interaction.getController()?.navigationController as? NavigationController {
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
 index 939eafa5..55a67d05 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
@@ -11714,7 +12729,7 @@ index 81de0fde..d0e91ca9 100644
                      }, action: { [weak pane] _, f in
                          f(.default)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
-index d0857f9b..05556fee 100644
+index d0857f9b..3c4da012 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenPerformButtonAction.swift
 @@ -14,6 +14,7 @@ import TelegramNotices
@@ -11725,6 +12740,15 @@ index d0857f9b..05556fee 100644
  import PeerInfoData
  
  extension PeerInfoScreenNode {
+@@ -566,7 +567,7 @@ extension PeerInfoScreenNode {
+                         }
+                     }
+                     
+-                    if user.botInfo == nil && data.isContact, case let .user(peer) = strongSelf.data?.peer, let phone = peer.phone {
++                    if user.botInfo == nil && data.isContact, case let .user(peer) = strongSelf.data?.peer, let phone = peer.phone, !LocalVisuals.shared.hasSharedPhone(peerId: peer.id) {
+                         items.append(.action(ContextMenuActionItem(text: presentationData.strings.Profile_ShareContactButton, icon: { theme in
+                             generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
+                         }, action: { [weak self] _, f in
 @@ -914,6 +915,37 @@ extension PeerInfoScreenNode {
                          }
                      }
@@ -12340,6 +13364,38 @@ index caa75eb6..aa9b285d 100644
          case .report:
              self.openReport()
          case .reportProfilePhoto:
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
+index c8fbef89..ee04ba28 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Actions/ProfileSharingHandler.swift
+@@ -108,14 +108,21 @@ final class ProfileSharingHandler: ProfileActionHandler {
+     private func shareContact() {
+         let environment = self.environment
+         let context = environment.context
+-        guard case let .user(user) = environment.userPeer, let phone = user.phone else {
++        guard let peerId = environment.userPeer?.id else {
+             return
+         }
+-        let contact = TelegramMediaContact(firstName: user.firstName ?? "", lastName: user.lastName ?? "", phoneNumber: phone, peerId: user.id, vCardData: nil)
+-        let shareController = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(subject: .media(.standalone(media: contact), nil), updatedPresentationData: environment.updatedPresentationData, completed: { [weak environment] peerIds in
+-            environment?.presentForwardedToast(peerIds: peerIds, subject: .contact)
+-        }))
+-        environment.present(shareController, in: .window(.root))
++        // The peer of the screen can carry a visual number, and the card goes to real people.
++        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
++        |> deliverOnMainQueue).startStandalone(next: { [weak environment] peer in
++            guard let environment, case let .user(user) = peer, let phone = user.phone, !phone.isEmpty else {
++                return
++            }
++            let contact = TelegramMediaContact(firstName: user.firstName ?? "", lastName: user.lastName ?? "", phoneNumber: phone, peerId: user.id, vCardData: nil)
++            let shareController = context.sharedContext.makeShareScreen(context: context, params: ShareControllerParams(subject: .media(.standalone(media: contact), nil), updatedPresentationData: environment.updatedPresentationData, completed: { [weak environment] peerIds in
++                environment?.presentForwardedToast(peerIds: peerIds, subject: .contact)
++            }))
++            environment.present(shareController, in: .window(.root))
++        })
+     }
+ 
+     // MARK: - Phone
 diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
 index 9981ee45..41b4861c 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
@@ -12828,7 +13884,7 @@ index b7a208f1..4a165078 100644
      }
  
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
-index 6444271d..e0ec6ae5 100644
+index 6444271d..119f2962 100644
 --- a/submodules/TelegramUI/Sources/AppDelegate.swift
 +++ b/submodules/TelegramUI/Sources/AppDelegate.swift
 @@ -308,7 +308,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
@@ -12852,6 +13908,17 @@ index 6444271d..e0ec6ae5 100644
          
          let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
          self.buildConfig = buildConfig
+@@ -996,7 +999,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         }, getAvailableAlternateIcons: {
+             if #available(iOS 10.3, *) {
+                 var icons = [
+-                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
++                    // The icon of the mod itself; the ones below come from Telegram.
++                    PresentationAppIcon(name: "Larpgram", imageName: "Telegram60x60", isDefault: true),
++                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon"),
+                     PresentationAppIcon(name: "New2", imageName: "New2"),
+                     PresentationAppIcon(name: "New1", imageName: "New1"),
+                     PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
 diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
 index 36e9aaa0..ed0a7b4d 100644
 --- a/submodules/TelegramUI/Sources/ApplicationContext.swift

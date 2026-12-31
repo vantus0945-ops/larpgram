@@ -182,7 +182,12 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
       sql('DELETE FROM links WHERE user = ?', me)
       return reply({ ok: true })
     case 'GET /status':
-      return reply({ ok: true, owner: isOwner })
+      if (!isOwner) return reply({ ok: true, owner: false })
+      // `now` shares the visuals at the moment, `all` has ever signed in; a supporter can be added without the mod.
+      return reply({ ok: true, owner: true, people: {
+        now: sql('SELECT COUNT(*) AS n FROM users WHERE consent = 1')[0].n,
+        all: sql('SELECT COUNT(*) AS n FROM users WHERE supporter = 0 OR consent = 1 OR id IN (SELECT user FROM sessions)')[0].n,
+      } })
     case 'GET /bans': {
       if (!isOwner) return fail(403, 'owner_only')
       const rows = sql('SELECT person, MIN(reason) AS reason, MIN(date) AS date, MIN(until) AS until, MIN(appeal) AS appeal FROM bans WHERE until = 0 OR until > ? GROUP BY person ORDER BY MIN(date) DESC LIMIT 500', now)
