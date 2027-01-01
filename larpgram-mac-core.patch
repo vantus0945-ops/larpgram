@@ -3181,10 +3181,10 @@ index 00000000..35cfcbbc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..a30c0cb9
+index 00000000..d5547a21
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,1099 @@
+@@ -0,0 +1,1161 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -3403,7 +3403,7 @@ index 00000000..a30c0cb9
 +        var data: Data
 +    }
 +
-+    func send(_ path: String, body: Data?, token: String?) -> Signal<Response?, NoError> {
++    func send(_ path: String, body: Data?, token: String?, id: PeerId? = nil) -> Signal<Response?, NoError> {
 +        guard let url = self.baseURL.flatMap({ URL(string: path, relativeTo: $0) }) else {
 +            return .single(nil)
 +        }
@@ -3414,6 +3414,10 @@ index 00000000..a30c0cb9
 +            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 +            if let token {
 +                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
++            }
++            // Only compared with the banned ones, so that a new username does not lift a ban.
++            if let id {
++                request.setValue("\(id.id._internalGetInt64Value())", forHTTPHeaderField: "X-Account")
 +            }
 +            let task = self.session.dataTask(with: request) { data, response, _ in
 +                if let data, let response = response as? HTTPURLResponse {
@@ -3438,7 +3442,7 @@ index 00000000..a30c0cb9
 +        guard let token = UserDefaults.standard.string(forKey: LocalVisualsHub.tokenKey(account.peerId)) else {
 +            return .single(nil)
 +        }
-+        return self.send(path, body: body, token: token)
++        return self.send(path, body: body, token: token, id: account.peerId)
 +        |> map { response -> T? in
 +            guard let response else {
 +                return nil
@@ -3991,6 +3995,51 @@ index 00000000..a30c0cb9
 +        |> map { $0?.bans }
 +    }
 +
++    /// Everyone who asks the owner to lift the ban, every minute while the app is on the screen. Nobody else asks the server.
++    public func appeals(account: Account, inForeground: Signal<Bool, NoError>) -> Signal<[BannedPerson], NoError> {
++        let load = deferred { () -> Signal<[BannedPerson]?, NoError> in
++            return self.isOwner(account.peerId) ? self.bans(account: account) : .single(nil)
++        }
++        return inForeground
++        |> distinctUntilChanged
++        |> map { inForeground -> Signal<[BannedPerson]?, NoError> in
++            guard inForeground else {
++                return .complete()
++            }
++            return (load |> then(.complete() |> suspendAwareDelay(60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
++        }
++        |> switchToLatest
++        |> mapToSignal { bans -> Signal<[BannedPerson], NoError> in
++            return bans.map { .single($0.filter { $0.appeal != nil }) } ?? .complete()
++        }
++    }
++
++    public struct BanSound {
++        public static let maxSize = 650_000
++        public static let maxDuration = 15.0
++        /// Nil when the owner has not chosen any.
++        public var data: Data?
++    }
++
++    /// What plays on the screen about a ban; nil when there was no answer. Only the owner and the banned get it.
++    public func banSound(account: Account) -> Signal<BanSound?, NoError> {
++        struct Answer: Decodable {
++            var sound: String?
++        }
++        return self.request(Answer.self, account: account, path: "sound")
++        |> map { answer in
++            return answer.map { BanSound(data: $0.sound.flatMap { Data(base64Encoded: $0) }) }
++        }
++    }
++
++    public func setBanSound(account: Account, _ data: Data?) -> Signal<Bool, NoError> {
++        guard let body = try? JSONSerialization.data(withJSONObject: ["sound": data.map { $0.base64EncodedString() as Any } ?? NSNull()]) else {
++            return .single(false)
++        }
++        return self.request(Done.self, account: account, path: "sound", body: body)
++        |> map { $0 != nil }
++    }
++
 +    public enum BanResult {
 +        case done
 +        case noUsername
@@ -4002,12 +4051,13 @@ index 00000000..a30c0cb9
 +            var names: [String]
 +            var reason: String
 +            var until: Int32
++            var id: String
 +        }
 +        return account.postbox.transaction { transaction -> [String] in
 +            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
 +        }
 +        |> mapToSignal { names -> Signal<BanResult, NoError> in
-+            guard !names.isEmpty, let body = try? JSONEncoder().encode(Request(names: names, reason: reason, until: until)) else {
++            guard !names.isEmpty, let body = try? JSONEncoder().encode(Request(names: names, reason: reason, until: until, id: "\(peerId.id._internalGetInt64Value())")) else {
 +                return .single(.noUsername)
 +            }
 +            return self.request(Done.self, account: account, path: "ban", body: body)
@@ -4029,6 +4079,18 @@ index 00000000..a30c0cb9
 +    public struct GivenMark: Decodable, Equatable {
 +        public var person: String
 +        public var mark: String
++    }
++
++    /// People whose mark everyone with the mod sees anyway. Whoever hid it is only in the number.
++    public func peopleWithMarks(account: Account) -> Signal<[GivenMark]?, NoError> {
++        struct List: Decodable {
++            var badges: [String: String]
++        }
++        return self.request(List.self, account: account, path: "badges")
++        |> map { list in
++            // The team of Telegram has its mark without having the mod.
++            return list?.badges.filter { $0.value != Badge.telegram.rawValue }.sorted { $0.key < $1.key }.map { GivenMark(person: $0.key, mark: $0.value) }
++        }
 +    }
 +
 +    /// Marks the owner gave by hand, and the team of Telegram.
@@ -7819,17 +7881,17 @@ index 00000000..ca63ee64
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..039cef69
+index 00000000..b163184d
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,113 @@
 +import Foundation
 +import SwiftSignalKit
 +
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.7.1"
++    public static let version = "1.7.2"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -7896,6 +7958,21 @@ index 00000000..039cef69
 +            return ActionDisposable {
 +                task.cancel()
 +            }
++        }
++    }
++
++    /// Asks every time the app is opened, and every six hours while it stays open. Nothing is skipped: the old version keeps reminding.
++    public static func available(inForeground: Signal<Bool, NoError>) -> Signal<AppUpdateInfo, NoError> {
++        return inForeground
++        |> distinctUntilChanged
++        |> mapToSignal { inForeground -> Signal<AppUpdateInfo?, NoError> in
++            guard inForeground else {
++                return .complete()
++            }
++            return (self.load() |> then(.complete() |> suspendAwareDelay(6.0 * 60.0 * 60.0, queue: .concurrentDefaultQueue()))) |> restart
++        }
++        |> mapToSignal { info -> Signal<AppUpdateInfo, NoError> in
++            return info.map { .single($0) } ?? .complete()
 +        }
 +    }
 +

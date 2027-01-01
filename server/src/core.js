@@ -2,7 +2,7 @@
 // Nothing here touches Telegram balances or gifts.
 
 // Everyone is known by the username they proved to own: t.me does not tell ids, so an id could only be taken on trust.
-const LIMITS = { profile: 256 * 1024, event: 16 * 1024, inbox: 200, perHour: 60, ids: 50, claims: 10, claimAge: 600, session: 365 * 86400, reason: 200, appeal: 500, state: 1_800_000, linkAge: 600, tries: 20, held: 30 * 86400 }
+const LIMITS = { profile: 256 * 1024, event: 16 * 1024, inbox: 200, perHour: 60, ids: 50, claims: 10, claimAge: 600, session: 365 * 86400, reason: 200, appeal: 500, sound: 900_000, state: 1_800_000, linkAge: 600, tries: 20, held: 30 * 86400 }
 const enc = new TextEncoder()
 
 export const schema = `
@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS claims (hash TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL, ip TEXT NOT NULL, date INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS events (id TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, date INTEGER NOT NULL, payload TEXT, PRIMARY KEY (sender, id));
 CREATE TABLE IF NOT EXISTS bans (name TEXT PRIMARY KEY, person TEXT NOT NULL, reason TEXT NOT NULL, date INTEGER NOT NULL, until INTEGER NOT NULL, appeal TEXT);
+CREATE TABLE IF NOT EXISTS ban_ids (id TEXT PRIMARY KEY, person TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ban_sound (one INTEGER PRIMARY KEY, sound TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, person TEXT NOT NULL, mark TEXT NOT NULL, date INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS states (user TEXT PRIMARY KEY, version INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS links (hash TEXT PRIMARY KEY, user TEXT NOT NULL UNIQUE, date INTEGER NOT NULL);
@@ -43,6 +45,7 @@ const linkCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) =>
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 const fail = (status, error) => reply({ error }, status)
+const isAccount = (v) => typeof v === 'string' && /^[1-9]\d{0,18}$/.test(v)
 const isId = (v) => typeof v === 'string' && /^[a-z][a-z0-9_]{2,31}$/.test(v)
 
 /// Names of the gift collections by the id of the gift, for those newer than the list inside the app.
@@ -51,14 +54,24 @@ export async function publicNames() {
   return response.ok ? response.json() : {}
 }
 
+/// A message from the bot to the owner, who gets it with the app closed. Nothing is sent until both secrets are set.
+export async function tellOwner(env, text) {
+  if (!env.BOT_TOKEN || !env.OWNER_ID) return
+  const response = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5000),
+    body: JSON.stringify({ chat_id: env.OWNER_ID, text, link_preview_options: { is_disabled: true } }),
+  })
+  if (!response.ok) console.error('sendMessage', response.status)
+}
+
 /// `sql(query, ...args)` returns an array of rows.
-export async function handle(request, sql, env, now = Math.floor(Date.now() / 1000), about = publicAbout, names = publicNames) {
+export async function handle(request, sql, env, now = Math.floor(Date.now() / 1000), about = publicAbout, names = publicNames, tell = tellOwner) {
   const url = new URL(request.url)
   const route = `${request.method} ${url.pathname}`
   let body = {}
   if (request.method === 'POST') {
     const text = await request.text()
-    if (text.length > (['/link', '/state'].includes(url.pathname) ? LIMITS.state : LIMITS.profile) + 4096) return fail(413, 'too_large')
+    if (text.length > (['/link', '/state'].includes(url.pathname) ? LIMITS.state : url.pathname === '/sound' ? LIMITS.sound : LIMITS.profile) + 4096) return fail(413, 'too_large')
     try { body = JSON.parse(text) } catch { return fail(400, 'bad_json') }
     if (!body || typeof body !== 'object') return fail(400, 'bad_json')
   }
@@ -132,14 +145,35 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
     return row.supporter ? 'supporter' : 'member'
   }
 
+  const putBan = (name, person, reason, date, until, appeal) => {
+    sql('INSERT OR REPLACE INTO bans VALUES (?, ?, ?, ?, ?, ?)', name, person, reason, date, until, appeal)
+    // The supporter mark stays: it was paid for, and comes back with the person.
+    sql('UPDATE users SET consent = 0, profile = NULL, version = version + 1 WHERE id = ?', name)
+    sql('DELETE FROM events WHERE recipient = ? OR sender = ?', name, name)
+  }
+  // The same account under a new username. The app tells its own id, so a lie can only ban the liar:
+  // an id gets on the list from the owner alone and is never learned from a request.
+  const account = request.headers.get('x-account')
+  if (isAccount(account) && !isOwner && !sql('SELECT 1 AS x FROM bans WHERE name = ? AND (until = 0 OR until > ?)', me, now).length) {
+    const same = sql('SELECT bans.* FROM bans JOIN ban_ids ON ban_ids.person = bans.person WHERE ban_ids.id = ? AND (until = 0 OR until > ?) LIMIT 1', account, now)[0]
+    if (same) putBan(me, same.person, same.reason, same.date, same.until, same.appeal)
+  }
+
   // Being asked says nothing about the visuals, so this works for everyone who signed in.
   const ban = sql('SELECT person, reason, date, until, appeal FROM bans WHERE name = ? AND (until = 0 OR until > ?)', me, now)[0]
+  // Plays once on the screen that tells about the ban.
+  const sound = () => reply({ sound: sql('SELECT sound FROM ban_sound')[0]?.sound ?? null })
   if (ban && !isOwner) {
+    if (route === 'GET /sound') return sound()
     if (route !== 'POST /appeal') return reply({ error: 'banned', ban: { reason: ban.reason, date: ban.date, until: ban.until, appealed: ban.appeal !== null } }, 403)
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, LIMITS.appeal) : ''
     if (!text) return fail(400, 'bad_appeal')
     // One for each ban.
-    if (ban.appeal === null) sql('UPDATE bans SET appeal = ? WHERE person = ?', text, ban.person)
+    if (ban.appeal === null) {
+      sql('UPDATE bans SET appeal = ? WHERE person = ?', text, ban.person)
+      // The appeal is saved and the app shows it anyway.
+      await tell(env, `Апелляция в Larpgram от @${ban.person}\n\n«${text}»\n\nЗабанен за: ${ban.reason}`).catch((error) => console.error('appeal', error.name))
+    }
     return reply({ ok: true })
   }
 
@@ -201,18 +235,28 @@ export async function handle(request, sql, env, now = Math.floor(Date.now() / 10
       const until = body.until ?? 0
       if (!names.length || !reason || !Number.isInteger(until) || (until !== 0 && until <= now)) return fail(400, 'bad_ban')
       if (names.includes(me)) return fail(400, 'owner')
-      for (const name of names) {
-        sql('INSERT OR REPLACE INTO bans VALUES (?, ?, ?, ?, ?, NULL)', name, names[0], reason, now, until)
-        // The supporter mark stays: it was paid for, and comes back with the person.
-        sql('UPDATE users SET consent = 0, profile = NULL, version = version + 1 WHERE id = ?', name)
-        sql('DELETE FROM events WHERE recipient = ? OR sender = ?', name, name)
+      for (const name of names) putBan(name, names[0], reason, now, until, null)
+      if (isAccount(body.id)) sql('INSERT OR REPLACE INTO ban_ids VALUES (?, ?)', body.id, names[0])
+      return reply({ ok: true })
+    }
+    case 'GET /sound':
+      return isOwner ? sound() : fail(403, 'owner_only')
+    case 'POST /sound': {
+      if (!isOwner) return fail(403, 'owner_only')
+      if (body.sound === null) {
+        sql('DELETE FROM ban_sound')
+        return reply({ ok: true })
       }
+      if (!isState(body.sound)) return fail(400, 'bad_sound')
+      if (body.sound.length > LIMITS.sound) return fail(413, 'too_large')
+      sql('INSERT OR REPLACE INTO ban_sound VALUES (1, ?)', body.sound)
       return reply({ ok: true })
     }
     case 'POST /unban': {
       if (!isOwner) return fail(403, 'owner_only')
       if (!isId(body.person)) return fail(400, 'bad_name')
       sql('DELETE FROM bans WHERE person = ?', body.person)
+      sql('DELETE FROM ban_ids WHERE person = ?', body.person)
       return reply({ ok: true })
     }
     case 'GET /marks': {

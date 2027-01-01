@@ -11,9 +11,10 @@ function hub() {
   const db = new DatabaseSync(':memory:')
   db.exec(schema)
   const sql = (q, ...a) => db.prepare(q).all(...a)
-  const pages = {}
-  const call = async (path, body, token, at = now) => {
-    const r = await handle(new Request('https://x' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': body?.name ?? '' } }), sql, env, at, async (name) => pages[name] ?? null)
+  const pages = {}, told = []
+  const tell = async (_, text) => { told.push(text); throw new Error('the bot is down') }
+  const call = async (path, body, token, at = now, account = '') => {
+    const r = await handle(new Request('https://x' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': body?.name ?? '', 'x-account': account } }), sql, env, at, async (name) => pages[name] ?? null, undefined, tell)
     return { status: r.status, ...(await r.json()) }
   }
   const login = async (name, consent = true) => {
@@ -23,7 +24,7 @@ function hub() {
     if (consent) await call('/profile', { consent: true, profile: { n: name } }, token)
     return token
   }
-  return { call, login, pages }
+  return { call, login, pages, told }
 }
 
 test('a session opens only for who put the code on the page', async () => {
@@ -107,7 +108,7 @@ test('limits', async () => {
 })
 
 test('a ban hides the person, tells the reason and can be appealed and lifted', async () => {
-  const { call, login } = hub()
+  const { call, login, told } = hub()
   const [owner, a, b] = [await login('user1'), await login('user2'), await login('user3')]
   await call('/supporter', { id: 'user2' }, owner)
   const ban = { names: ['user2', 'second'], reason: 'spam', until: 0 }
@@ -138,12 +139,58 @@ test('a ban hides the person, tells the reason and can be appealed and lifted', 
   assert.equal((await call('/appeal', { text: ' ' }, again)).status, 400)
   assert.equal((await call('/appeal', { text: 'sorry' }, again)).status, 200)
   await call('/appeal', { text: 'again' }, other)
+  // The owner hears about it once, and a silent bot does not lose the appeal.
+  assert.equal(told.length, 1)
+  assert.match(told[0], /@user2[^]*«sorry»[^]*spam/)
   assert.equal((await call('/status', null, other)).ban.appealed, true)
   assert.deepEqual((await call('/bans', null, owner)).bans, [{ person: 'user2', reason: 'spam', date: now, until: 0, appeal: 'sorry' }])
 
   await call('/unban', { person: 'user2' }, owner)
   assert.equal((await call('/status', null, other)).status, 200)
   assert.equal((await call('/profile', { consent: true, profile: {} }, again)).badge, 'supporter')
+})
+
+test('a ban holds on the account under a new username', async () => {
+  const { call, login } = hub()
+  const owner = await login('user1'), old = await login('user2'), other = await login('user3')
+  await call('/ban', { names: ['user2'], reason: 'scam', until: 0, id: '777' }, owner)
+  const fresh = await login('fresh')
+  assert.equal((await call('/status', null, fresh)).status, 200)
+  const refused = await call('/status', null, fresh, now, '777')
+  assert.equal(refused.status, 403)
+  assert.equal(refused.ban.reason, 'scam')
+  // Now the new name is banned too, and its look is gone; still one person in the list.
+  assert.equal((await call('/status', null, fresh)).status, 403)
+  assert.equal((await call('/badges', null, other)).badges.fresh, undefined)
+  assert.equal((await call('/bans', null, owner)).bans.length, 1)
+  assert.equal((await call('/status', null, other, now, '778')).status, 200)
+  assert.equal((await call('/status', null, owner, now, '777')).status, 200)
+  // A banned person who names somebody else's id does not get that account banned.
+  assert.equal((await call('/status', null, old, now, '778')).status, 403)
+  assert.equal((await call('/status', null, other, now, '778')).status, 200)
+  await call('/unban', { person: 'user2' }, owner)
+  for (const token of [old, fresh]) assert.equal((await call('/status', null, token, now, '777')).status, 200)
+  await call('/ban', { names: ['user2'], reason: 'x', until: now + 100, id: '777' }, owner)
+  assert.equal((await call('/status', null, fresh, now + 100, '777')).status, 200)
+})
+
+test('the owner sets the sound of a ban and only the banned get it', async () => {
+  const { call, login } = hub()
+  const owner = await login('user1'), a = await login('user2'), b = await login('user3')
+  await call('/ban', { names: ['user2'], reason: 'x', until: 0 }, owner)
+  assert.equal((await call('/sound', null, a)).sound, null)
+  assert.equal((await call('/sound', { sound: 'AAAA' }, b)).status, 403)
+  assert.equal((await call('/sound', { sound: 'AAAA' }, a)).status, 403)
+  assert.equal((await call('/sound', { sound: 'not base64!' }, owner)).status, 400)
+  assert.equal((await call('/sound', { sound: 'A'.repeat(900_001) }, owner)).status, 413)
+  const big = 'A'.repeat(900_000)
+  assert.equal((await call('/sound', { sound: big }, owner)).status, 200)
+  assert.equal((await call('/sound', null, a)).sound, big)
+  assert.equal((await call('/sound', null, b)).status, 403)
+  await call('/sound', { sound: 'BBBB' }, owner)
+  assert.equal((await call('/sound', null, a)).sound, 'BBBB')
+  await call('/sound', { sound: null }, owner)
+  assert.equal((await call('/sound', null, owner)).sound, null)
 })
 
 test('a ban for a time ends by itself', async () => {

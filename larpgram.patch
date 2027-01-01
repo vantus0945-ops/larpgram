@@ -258,10 +258,10 @@ index 79198e7e..5dd2d4df 100644
      func makeCreateGroupController(context: AccountContext, peerIds: [EnginePeer.Id], initialTitle: String?, mode: CreateGroupMode, completion: ((EnginePeer.Id, @escaping () -> Void) -> Void)?) -> ViewController
      func makeCreateChannelController(context: AccountContext, completion: @escaping (EnginePeer.Id, @escaping () -> Void) -> Void) -> ViewController
 diff --git a/submodules/ChatListUI/BUILD b/submodules/ChatListUI/BUILD
-index 1bf9c6b0..5a6c1f76 100644
+index 1bf9c6b0..af4de9c2 100644
 --- a/submodules/ChatListUI/BUILD
 +++ b/submodules/ChatListUI/BUILD
-@@ -19,12 +19,15 @@ swift_library(
+@@ -19,12 +19,16 @@ swift_library(
          "//submodules/TelegramCore:TelegramCore",
          "//submodules/TelegramPresentationData:TelegramPresentationData",
          "//submodules/TelegramUIPreferences:TelegramUIPreferences",
@@ -273,6 +273,7 @@ index 1bf9c6b0..5a6c1f76 100644
          "//submodules/PresentationDataUtils:PresentationDataUtils",
          "//submodules/UndoUI:UndoUI",
 +        "//submodules/PromptUI",
++        "//submodules/TelegramAudio:TelegramAudio",
 +        "//submodules/TelegramUI/Components/Settings/AccountFreezeInfoScreen",
          "//submodules/TelegramNotices:TelegramNotices",
          "//submodules/SearchUI:SearchUI",
@@ -317,12 +318,14 @@ index 044aa755..071a62d4 100644
                      return .premium
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsBan.swift b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
 new file mode 100644
-index 00000000..2c2ba4de
+index 00000000..1ada46c7
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsBan.swift
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,452 @@
 +import Foundation
 +import UIKit
++import AVFoundation
++import UniformTypeIdentifiers
 +import Display
 +import SwiftSignalKit
 +import TelegramCore
@@ -332,6 +335,7 @@ index 00000000..2c2ba4de
 +import AccountFreezeInfoScreen
 +import UndoUI
 +import PromptUI
++import TelegramAudio
 +
 +private func present(_ context: AccountContext, _ controller: ViewController) {
 +    context.sharedContext.mainWindow?.present(controller, on: .root)
@@ -387,6 +391,82 @@ index 00000000..2c2ba4de
 +            })
 +        })
 +    })
++}
++
++/// Shows the owner each new appeal, one at a time. An appeal comes back until it is answered.
++public final class LocalVisualsAppeals {
++    private let context: AccountContext
++    private let key: String
++    private var disposable: Disposable?
++    private var waiting: [LocalVisualsHub.BannedPerson] = []
++    private weak var shown: ViewController?
++
++    /// The date of the ban by the person: a new ban can be appealed again.
++    private var answered: [String: Int] {
++        get {
++            return UserDefaults.standard.dictionary(forKey: self.key) as? [String: Int] ?? [:]
++        }
++        set {
++            UserDefaults.standard.set(newValue, forKey: self.key)
++        }
++    }
++
++    public init(context: AccountContext) {
++        self.context = context
++        self.key = "LocalVisualsBan.appeals.\(context.account.peerId.toInt64())"
++        self.disposable = (LocalVisualsHub.shared.appeals(account: context.account, inForeground: context.sharedContext.applicationBindings.applicationInForeground)
++        |> deliverOnMainQueue).start(next: { [weak self] appeals in
++            guard let self else {
++                return
++            }
++            let answered = self.answered
++            self.waiting = appeals.filter { answered[$0.person] != Int($0.date) }.sorted { $0.date < $1.date }
++            self.showNext()
++        })
++    }
++
++    deinit {
++        self.disposable?.dispose()
++    }
++
++    private func showNext() {
++        // Still on the screen from the last time.
++        guard self.shown?.view.window == nil, let item = self.waiting.first, let text = item.appeal else {
++            return
++        }
++        let left = self.waiting.count - 1
++        let message = "«\(text)»\n\nЗабанен за: \(item.reason)" + (left == 0 ? "" : "\n\nЖдут ответа ещё: \(left)")
++        let controller = textAlertController(context: self.context, title: "Апелляция от @\(item.person)", text: message, actions: [
++            TextAlertAction(type: .genericAction, title: "Оставить бан", action: { [weak self] in
++                self?.finish(item)
++            }),
++            TextAlertAction(type: .defaultAction, title: "Разбанить", action: { [weak self] in
++                self?.unban(item)
++            })
++        ], parseMarkdown: false, dismissOnOutsideTap: false)
++        self.shown = controller
++        present(self.context, controller)
++    }
++
++    private func finish(_ item: LocalVisualsHub.BannedPerson) {
++        self.answered[item.person] = Int(item.date)
++        self.waiting.removeAll { $0.person == item.person }
++        // The alert is still closing.
++        Queue.mainQueue().after(0.5) { [weak self] in
++            self?.showNext()
++        }
++    }
++
++    private func unban(_ item: LocalVisualsHub.BannedPerson) {
++        let context = self.context
++        let _ = (LocalVisualsHub.shared.unban(account: context.account, person: item.person)
++        |> deliverOnMainQueue).start(next: { [weak self] success in
++            showInfo(context, success ? "Бан снят. Мод у @\(item.person) включится сам в течение пяти минут." : "Не получилось. Проверь интернет, апелляция появится ещё раз.")
++            if success {
++                self?.finish(item)
++            }
++        })
++    }
 +}
 +
 +/// Asks the owner of the mod for the reason and the term, then bans.
@@ -495,12 +575,211 @@ index 00000000..2c2ba4de
 +    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +    return UndoOverlayController(presentationData: presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false })
 +}
++
++// MARK: The sound of a ban
++
++/// Only one plays at a time.
++private final class BanSoundPlayer: NSObject, AVAudioPlayerDelegate {
++    static let shared = BanSoundPlayer()
++
++    private var player: AVAudioPlayer?
++    private var sessionDisposable: Disposable?
++
++    func play(context: AccountContext, data: Data) {
++        self.stop()
++        guard let player = try? AVAudioPlayer(data: data, fileTypeHint: AVFileType.m4a.rawValue) else {
++            return
++        }
++        player.delegate = self
++        self.player = player
++        self.sessionDisposable = context.sharedContext.mediaManager.audioSession.push(audioSessionType: .play(mixWithOthers: true), activate: { [weak self] _ in
++            Queue.mainQueue().async {
++                if let self, self.player === player {
++                    player.play()
++                }
++            }
++        }, deactivate: { [weak self] _ in
++            return Signal { subscriber in
++                // Stopping here drops the session, which must not happen inside of its own callback.
++                Queue.mainQueue().async {
++                    if let self, self.player === player {
++                        self.stop()
++                    }
++                }
++                subscriber.putCompletion()
++                return EmptyDisposable
++            }
++        })
++    }
++
++    private func stop() {
++        self.player?.stop()
++        self.player = nil
++        let disposable = self.sessionDisposable
++        self.sessionDisposable = nil
++        disposable?.dispose()
++    }
++
++    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
++        Queue.mainQueue().async {
++            if self.player === player {
++                self.stop()
++            }
++        }
++    }
++}
++
++/// Once for each ban, while the person sees the screen.
++public func playLocalVisualsBanSound(context: AccountContext) {
++    let peerId = context.account.peerId
++    let key = "LocalVisualsBan.sound.\(peerId.toInt64())"
++    guard let date = LocalVisuals.shared.state(peerId: peerId).ban?.date, UserDefaults.standard.integer(forKey: key) != Int(date) else {
++        return
++    }
++    let _ = (LocalVisualsHub.shared.banSound(account: context.account)
++    |> deliverOnMainQueue).start(next: { sound in
++        guard let data = sound?.data, UIApplication.shared.applicationState == .active else {
++            return
++        }
++        UserDefaults.standard.set(Int(date), forKey: key)
++        BanSoundPlayer.shared.play(context: context, data: data)
++    })
++}
++
++private final class AudioPicker: NSObject, UIDocumentPickerDelegate {
++    /// The system keeps the delegate weakly.
++    private static var current: AudioPicker?
++
++    private let completion: (URL) -> Void
++
++    private init(completion: @escaping (URL) -> Void) {
++        self.completion = completion
++    }
++
++    static func present(context: AccountContext, completion: @escaping (URL) -> Void) {
++        let picker = AudioPicker(completion: completion)
++        self.current = picker
++        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.audio, .movie], asCopy: true)
++        controller.delegate = picker
++        context.sharedContext.applicationBindings.presentNativeController(controller)
++    }
++
++    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
++        AudioPicker.current = nil
++        if let url = urls.first {
++            self.finish(url, after: controller)
++        }
++    }
++
++    /// Nothing can be shown over the picker while it is closing.
++    private func finish(_ url: URL, after controller: UIViewController) {
++        if controller.presentingViewController == nil && controller.viewIfLoaded?.window == nil {
++            self.completion(url)
++        } else {
++            Queue.mainQueue().after(0.1) {
++                self.finish(url, after: controller)
++            }
++        }
++    }
++
++    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
++        AudioPicker.current = nil
++    }
++}
++
++/// A piece of any file the system can play, small enough for the server; nil when it can't.
++private func shortSound(_ asset: AVAsset, range: CMTimeRange, completion: @escaping (Data?) -> Void) {
++    let output = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
++    guard !asset.tracks(withMediaType: .audio).isEmpty, let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
++        completion(nil)
++        return
++    }
++    export.outputURL = output
++    export.outputFileType = .m4a
++    export.timeRange = range
++    export.exportAsynchronously {
++        let data = export.status == .completed ? try? Data(contentsOf: output) : nil
++        try? FileManager.default.removeItem(at: output)
++        Queue.mainQueue().async {
++            completion(data.flatMap { $0.count <= LocalVisualsHub.BanSound.maxSize ? $0 : nil })
++        }
++    }
++}
++
++/// For the owner of the mod: listen to the sound, choose another or remove it.
++func presentLocalVisualsBanSound(context: AccountContext, current: Data?, completion: @escaping () -> Void) {
++    func save(_ data: Data?) {
++        let _ = (LocalVisualsHub.shared.setBanSound(account: context.account, data)
++        |> deliverOnMainQueue).start(next: { success in
++            if !success {
++                showInfo(context, "Не получилось. Проверь интернет и попробуй ещё раз.")
++            } else if let data {
++                BanSoundPlayer.shared.play(context: context, data: data)
++                showInfo(context, "Готово. Так бан услышит тот, кого забанишь.")
++            } else {
++                showInfo(context, "Звук убран.")
++            }
++            completion()
++        })
++    }
++
++    func pick() {
++        AudioPicker.present(context: context, completion: { url in
++            func refuse() {
++                showInfo(context, "Этот файл не подошёл. Попробуй mp3, m4a, wav или видео со звуком.")
++            }
++            // Without the exact timing the piece from an mp3 can start at another place.
++            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
++            let theme = context.sharedContext.currentPresentationData.with { $0 }.theme
++            let colors = LocalVisualsSoundTrimController.Colors(background: theme.list.plainBackgroundColor, text: theme.list.itemPrimaryTextColor, secondaryText: theme.list.itemSecondaryTextColor, accent: theme.list.itemAccentColor, isDark: theme.overallDarkAppearance)
++            let controller = LocalVisualsSoundTrimController(asset: asset, maxLength: LocalVisualsHub.BanSound.maxDuration, colors: colors, audioSession: { ready, lost in
++                let disposable = context.sharedContext.mediaManager.audioSession.push(audioSessionType: .play(mixWithOthers: false), activate: { _ in
++                    Queue.mainQueue().async(ready)
++                }, deactivate: { _ in
++                    return Signal { subscriber in
++                        // Stopping drops the session, which must not happen inside of its own callback.
++                        Queue.mainQueue().async(lost)
++                        subscriber.putCompletion()
++                        return EmptyDisposable
++                    }
++                })
++                return { disposable.dispose() }
++            }, completion: { range in
++                shortSound(asset, range: range, completion: { data in
++                    if let data {
++                        save(data)
++                    } else {
++                        refuse()
++                    }
++                })
++            })
++            guard let controller else {
++                refuse()
++                return
++            }
++            let navigation = UINavigationController(rootViewController: controller)
++            // A pull down would close the screen in the middle of choosing.
++            navigation.isModalInPresentation = true
++            context.sharedContext.applicationBindings.presentNativeController(navigation)
++        })
++    }
++
++    guard let current else {
++        pick()
++        return
++    }
++    choose(context, title: "Звук играет один раз на экране бана. Из файла можно выбрать любой кусок до \(Int(LocalVisualsHub.BanSound.maxDuration)) секунд.", [
++        ("Послушать", false, { BanSoundPlayer.shared.play(context: context, data: current) }),
++        ("Выбрать другой файл", false, pick),
++        ("Убрать звук", true, { save(nil) })
++    ])
++}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsController.swift b/submodules/ChatListUI/Sources/LocalVisualsController.swift
 new file mode 100644
-index 00000000..6f52bf0f
+index 00000000..a44b2bc0
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsController.swift
-@@ -0,0 +1,1486 @@
+@@ -0,0 +1,1578 @@
 +import Foundation
 +import UIKit
 +import Display
@@ -570,6 +849,7 @@ index 00000000..6f52bf0f
 +    case clearAll
 +    case bans
 +    case addBan
++    case banSound
 +    case connect
 +    case linkDevice
 +    case enterCode
@@ -577,6 +857,7 @@ index 00000000..6f52bf0f
 +    case modOwner
 +    case people
 +    case peopleAll
++    case person(String)
 +    case marks
 +    case addMark
 +    case marked(String)
@@ -848,19 +1129,33 @@ index 00000000..6f52bf0f
 +    return until == 0 ? "навсегда" : "до " + dateFormatter.string(from: Date(timeIntervalSince1970: Double(until)))
 +}
 +
++private enum LocalVisualsBanSound: Equatable {
++    case loading
++    case failed
++    case loaded(Data?)
++}
++
 +private enum LocalVisualsBans: Equatable {
 +    case loading
 +    case failed
 +    case list([LocalVisualsHub.BannedPerson])
 +}
 +
-+private func bansEntries(_ bans: LocalVisualsBans) -> [LocalVisualsEntry] {
++private func bansEntries(_ bans: LocalVisualsBans, sound: LocalVisualsBanSound) -> [LocalVisualsEntry] {
 +    var entries: [LocalVisualsEntry] = []
 +    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
 +        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
 +    }
 +    add(0, .button(.addBan, "Забанить по юзернейму", false))
-+    add(0, .footer("Мод у человека отключится, галочка и подарки пропадут у всех. Обычный Telegram ему не блокируется. Бан держится на юзернеймах, которые есть у человека сейчас."))
++    switch sound {
++    case .loading:
++        add(0, .value(.banSound, "Звук бана", "…"))
++    case .failed:
++        add(0, .value(.banSound, "Звук бана", "не загрузился"))
++    case let .loaded(data):
++        add(0, .value(.banSound, "Звук бана", data == nil ? "нет" : "есть"))
++    }
++    add(0, .footer("Мод у человека отключится, галочка и подарки пропадут у всех. Обычный Telegram ему не блокируется. Бан держится на аккаунте: новый юзернейм его не снимет."))
 +    switch bans {
 +    case .loading:
 +        add(1, .footer("Загружаю…"))
@@ -875,6 +1170,42 @@ index 00000000..6f52bf0f
 +                add(1, .value(.banned(item.person), "@\(item.person)", item.appeal == nil ? banTerm(item.until) : "есть апелляция"))
 +            }
 +        }
++    }
++    return entries
++}
++
++private func peopleEntries(_ people: LocalVisualsMarks, count: LocalVisualsHub.People?) -> [LocalVisualsEntry] {
++    var entries: [LocalVisualsEntry] = []
++    func add(_ section: Int32, _ content: LocalVisualsEntry.Content) {
++        entries.append(LocalVisualsEntry(section: section, index: Int32(entries.count), content: content))
++    }
++    switch people {
++    case .loading:
++        add(0, .footer("Загружаю…"))
++    case .failed:
++        add(0, .footer("Список не загрузился. Проверь интернет и открой его ещё раз."))
++    case let .list(list):
++        if !list.isEmpty {
++            add(0, .header("С МОДОМ СЕЙЧАС"))
++            for item in list {
++                add(0, .value(.person(item.person), "@\(item.person)", LocalVisualsHub.Badge(rawValue: item.mark)?.title ?? ""))
++            }
++        }
++        var text = list.isEmpty ? "Никого с включённой галочкой нет." : "Нажми на человека, чтобы открыть его профиль."
++        if let count {
++            let hidden = max(0, count.now - list.count)
++            if hidden > 0 {
++                text += " Скрыли галочку: \(hidden)."
++            }
++            let left = max(0, count.all - count.now)
++            if left > 0 {
++                text += " Выключили визуал: \(left)."
++            }
++            if hidden + left > 0 {
++                text += " Их юзернеймы не показываются."
++            }
++        }
++        add(0, .footer(text))
 +    }
 +    return entries
 +}
@@ -999,6 +1330,7 @@ index 00000000..6f52bf0f
 +}
 +
 +private enum LocalVisualsPage {
++    case people
 +    case main
 +    case gifts
 +    case operations
@@ -1020,6 +1352,8 @@ index 00000000..6f52bf0f
 +    let partsPromise = ValuePromise(Set(LocalVisuals.ProfilePart.allCases), ignoreRepeated: true)
 +    let bans = Atomic<LocalVisualsBans>(value: .loading)
 +    let bansPromise = ValuePromise(LocalVisualsBans.loading, ignoreRepeated: true)
++    let banSound = Atomic<LocalVisualsBanSound>(value: .loading)
++    let banSoundPromise = ValuePromise(LocalVisualsBanSound.loading, ignoreRepeated: true)
 +    let marksPromise = ValuePromise(LocalVisualsMarks.loading, ignoreRepeated: true)
 +    var dismissImpl: (() -> Void)?
 +
@@ -1331,6 +1665,15 @@ index 00000000..6f52bf0f
 +        })
 +    }
 +
++    func loadBanSound() {
++        actionsDisposable.add((LocalVisualsHub.shared.banSound(account: context.account)
++        |> deliverOnMainQueue).startStrict(next: { sound in
++            let value = sound.map { LocalVisualsBanSound.loaded($0.data) } ?? .failed
++            let _ = banSound.swap(value)
++            banSoundPromise.set(value)
++        }))
++    }
++
 +    func loadBans() {
 +        actionsDisposable.add((LocalVisualsHub.shared.bans(account: context.account)
 +        |> deliverOnMainQueue).startStrict(next: { list in
@@ -1345,6 +1688,24 @@ index 00000000..6f52bf0f
 +        |> deliverOnMainQueue).startStrict(next: { list in
 +            marksPromise.set(list.flatMap(LocalVisualsMarks.list) ?? .failed)
 +        }))
++    }
++
++    func loadPeople() {
++        actionsDisposable.add((LocalVisualsHub.shared.peopleWithMarks(account: context.account)
++        |> deliverOnMainQueue).startStrict(next: { list in
++            marksPromise.set(list.flatMap(LocalVisualsMarks.list) ?? .failed)
++        }))
++    }
++
++    func openProfile(_ name: String) {
++        resolve(name, apply: { peer in
++            Task { @MainActor in
++                let mode: PeerInfoControllerMode = peer.id == peerId ? .myProfile : .generic
++                if let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: mode, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
++                    pushImpl?(controller)
++                }
++            }
++        })
 +    }
 +
 +    func editBan(_ person: String) {
@@ -1712,6 +2073,15 @@ index 00000000..6f52bf0f
 +            }
 +        case .bans:
 +            pushImpl?(localVisualsController(context: context, page: .bans))
++        case .banSound:
++            switch banSound.with({ $0 }) {
++            case .loading:
++                break
++            case .failed:
++                loadBanSound()
++            case let .loaded(data):
++                presentLocalVisualsBanSound(context: context, current: data, completion: loadBanSound)
++            }
 +        case .addBan:
 +            ask("Кого забанить", subtitle: "Юзернейм", value: nil, placeholder: "@username", limit: 64, apply: { text in
 +                resolve(text, apply: { peer in
@@ -1768,16 +2138,11 @@ index 00000000..6f52bf0f
 +                })
 +            ]))
 +        case .people, .peopleAll:
-+            let _ = LocalVisualsHub.shared.checkBan(account: context.account).startStandalone()
++            pushImpl?(localVisualsController(context: context, page: .people))
++        case let .person(name):
++            openProfile(name)
 +        case .modOwner:
-+            resolve(LocalVisualsHub.ownerName, apply: { peer in
-+                Task { @MainActor in
-+                    let mode: PeerInfoControllerMode = peer.id == peerId ? .myProfile : .generic
-+                    if let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: mode, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {
-+                        pushImpl?(controller)
-+                    }
-+                }
-+            })
++            openProfile(LocalVisualsHub.ownerName)
 +        case .marks:
 +            pushImpl?(localVisualsController(context: context, page: .marks))
 +        case .addMark:
@@ -1927,7 +2292,7 @@ index 00000000..6f52bf0f
 +        combineLatest(partsPromise.get(), leavingPromise.get()),
 +        showsCallsTab,
 +        newsIsAvailable,
-+        bansPromise.get(),
++        combineLatest(bansPromise.get(), banSoundPromise.get()),
 +        marksPromise.get(),
 +        LocalVisualsHub.shared.linkUpdates
 +    )
@@ -1947,10 +2312,13 @@ index 00000000..6f52bf0f
 +            entries = localVisualsEntries(state: state, isConnected: localVisualsIsConnected(peerId), showsCallsTab: showsCallsTab, newsIsAvailable: newsIsAvailable, isOwner: LocalVisualsHub.shared.isOwner(peerId), people: LocalVisualsHub.shared.people(peerId), otherDevices: LocalVisualsHub.shared.otherDevices(peerId))
 +        case .bans:
 +            title = "Баны"
-+            entries = bansEntries(bans)
++            entries = bansEntries(bans.0, sound: bans.1)
 +        case .marks:
 +            title = "Галочки"
 +            entries = marksEntries(marks)
++        case .people:
++            title = "Люди с модом"
++            entries = peopleEntries(marks, count: LocalVisualsHub.shared.people(peerId))
 +        case .gifts:
 +            title = "Мои подарки"
 +            entries = giftsEntries(state: state)
@@ -1971,8 +2339,11 @@ index 00000000..6f52bf0f
 +
 +    if case .bans = page {
 +        loadBans()
++        loadBanSound()
 +    } else if case .marks = page {
 +        loadMarks()
++    } else if case .people = page {
++        loadPeople()
 +    }
 +
 +    let controller = ItemListController(context: context, state: signal)
@@ -1987,9 +2358,526 @@ index 00000000..6f52bf0f
 +    }
 +    return controller
 +}
+diff --git a/submodules/ChatListUI/Sources/LocalVisualsSoundTrim.swift b/submodules/ChatListUI/Sources/LocalVisualsSoundTrim.swift
+new file mode 100644
+index 00000000..d9f1dcbd
+--- /dev/null
++++ b/submodules/ChatListUI/Sources/LocalVisualsSoundTrim.swift
+@@ -0,0 +1,511 @@
++import Foundation
++import UIKit
++import AVFoundation
++
++/// Chooses a piece of a sound: the track moves under a still frame, and the right edge of the frame sets the length.
++final class LocalVisualsSoundTrimController: UIViewController, UIScrollViewDelegate {
++    struct Colors {
++        var background: UIColor
++        var text: UIColor
++        var secondaryText: UIColor
++        var accent: UIColor
++        var isDark: Bool
++    }
++
++    /// Calls `ready` when the sound may play and `lost` when it must stop; returns what ends the session.
++    typealias AudioSession = (_ ready: @escaping () -> Void, _ lost: @escaping () -> Void) -> () -> Void
++
++    private static let margin: CGFloat = 32.0
++    private static let waveHeight: CGFloat = 96.0
++
++    private let asset: AVAsset
++    private let track: AVAssetTrack
++    private let available: CMTimeRange
++    private let duration: Double
++    private let maxLength: Double
++    private let minLength: Double
++    private let colors: Colors
++    private let audioSession: AudioSession
++    private let completion: (CMTimeRange) -> Void
++
++    private var start = 0.0
++    private var length: Double
++    private var lengthAtPan = 0.0
++
++    private let rangeLabel = UILabel()
++    private let hintLabel = UILabel()
++    private let waveView: WaveView
++    private let scrollView = UIScrollView()
++    private let frameView = UIView()
++    private let handleView = HandleView()
++    private let playhead = UIView()
++    private let playButton = UIButton(type: .system)
++
++    private let player: AVPlayer
++    private var timeObserver: Any?
++    private var endObserver: NSObjectProtocol?
++    private var endSession: (() -> Void)?
++    private var isPlaying = false
++    private var resumeAfterDrag = false
++    private var layoutWidth: CGFloat = 0.0
++    private let loading = Loading()
++
++    /// Nil when there is no sound in the file.
++    init?(asset: AVAsset, maxLength: Double, colors: Colors, audioSession: @escaping AudioSession, completion: @escaping (CMTimeRange) -> Void) {
++        guard let track = asset.tracks(withMediaType: .audio).first else {
++            return nil
++        }
++        let available = track.timeRange
++        let duration = available.duration.seconds
++        guard duration.isFinite, duration > 0.1 else {
++            return nil
++        }
++        self.asset = asset
++        self.track = track
++        self.available = available
++        self.duration = duration
++        self.maxLength = min(maxLength, duration)
++        self.minLength = min(1.0, duration)
++        self.length = self.maxLength
++        self.colors = colors
++        self.audioSession = audioSession
++        self.completion = completion
++        self.waveView = WaveView(accent: colors.accent, other: colors.secondaryText.withAlphaComponent(0.4))
++        self.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
++
++        super.init(nibName: nil, bundle: nil)
++
++        self.title = "Звук бана"
++        self.overrideUserInterfaceStyle = colors.isDark ? .dark : .light
++        self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Отмена", style: .plain, target: self, action: #selector(self.cancelPressed))
++        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Готово", style: .done, target: self, action: #selector(self.donePressed))
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.loading.cancel()
++        if let timeObserver = self.timeObserver {
++            self.player.removeTimeObserver(timeObserver)
++        }
++        if let endObserver = self.endObserver {
++            NotificationCenter.default.removeObserver(endObserver)
++        }
++        self.player.pause()
++        self.endSession?()
++    }
++
++    private var pointsPerSecond: CGFloat {
++        return max(1.0, self.view.bounds.width - LocalVisualsSoundTrimController.margin * 2.0) / CGFloat(max(self.maxLength, 1.0))
++    }
++
++    override func viewDidLoad() {
++        super.viewDidLoad()
++
++        self.view.backgroundColor = self.colors.background
++        self.view.tintColor = self.colors.accent
++
++        self.rangeLabel.font = .monospacedDigitSystemFont(ofSize: 20.0, weight: .semibold)
++        self.rangeLabel.textColor = self.colors.text
++        self.rangeLabel.textAlignment = .center
++
++        self.hintLabel.font = .systemFont(ofSize: 15.0)
++        self.hintLabel.textColor = self.colors.secondaryText
++        self.hintLabel.textAlignment = .center
++        self.hintLabel.numberOfLines = 0
++        self.hintLabel.text = self.duration > self.maxLength ? "Двигай дорожку, чтобы выбрать место. Правый край рамки меняет длину, не больше \(Int(self.maxLength)) секунд." : "Правый край рамки меняет длину."
++
++        self.scrollView.delegate = self
++        self.scrollView.showsHorizontalScrollIndicator = false
++        self.scrollView.contentInsetAdjustmentBehavior = .never
++        self.scrollView.alwaysBounceHorizontal = true
++        self.scrollView.scrollsToTop = false
++
++        self.frameView.isUserInteractionEnabled = false
++        self.frameView.layer.borderColor = self.colors.accent.cgColor
++        self.frameView.layer.borderWidth = 2.0
++        self.frameView.layer.cornerRadius = 10.0
++
++        self.handleView.grip.backgroundColor = self.colors.accent
++        self.handleView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.handlePanned(_:))))
++
++        self.playhead.isUserInteractionEnabled = false
++        self.playhead.backgroundColor = self.colors.text
++        self.playhead.layer.cornerRadius = 1.0
++        self.playhead.isHidden = true
++
++        self.playButton.addTarget(self, action: #selector(self.playPressed), for: .touchUpInside)
++
++        for view in [self.rangeLabel, self.waveView, self.scrollView, self.frameView, self.playhead, self.handleView, self.playButton, self.hintLabel] as [UIView] {
++            self.view.addSubview(view)
++        }
++        self.updatePlayButton()
++
++        self.timeObserver = self.player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main, using: { [weak self] time in
++            self?.updatePlayhead(time)
++        })
++        self.endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: self.player.currentItem, queue: .main, using: { [weak self] _ in
++            self?.stop()
++        })
++
++        self.waveView.count = Int(ceil(self.duration * WaveView.barsPerSecond))
++        readLevels(asset: self.asset, track: self.track, loading: self.loading, update: { [weak self] levels in
++            self?.waveView.append(levels)
++        })
++    }
++
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++
++        let width = self.view.bounds.width
++        let margin = LocalVisualsSoundTrimController.margin
++        let height = LocalVisualsSoundTrimController.waveHeight
++        let top = self.view.safeAreaInsets.top + 28.0
++        self.rangeLabel.frame = CGRect(x: margin, y: top, width: width - margin * 2.0, height: 26.0)
++        let wave = CGRect(x: 0.0, y: self.rangeLabel.frame.maxY + 24.0, width: width, height: height)
++        self.waveView.frame = wave
++        self.scrollView.frame = wave
++        self.playButton.frame = CGRect(x: floor((width - 72.0) / 2.0), y: wave.maxY + 24.0, width: 72.0, height: 72.0)
++        let hint = self.hintLabel.sizeThatFits(CGSize(width: width - margin * 2.0, height: .greatestFiniteMagnitude))
++        self.hintLabel.frame = CGRect(x: margin, y: self.playButton.frame.maxY + 16.0, width: width - margin * 2.0, height: ceil(hint.height))
++
++        if self.layoutWidth != width {
++            self.layoutWidth = width
++            // Setting the size moves the offset, so the place is kept aside.
++            let start = self.start
++            self.scrollView.contentInset = .zero
++            self.scrollView.contentSize = CGSize(width: CGFloat(self.duration) * self.pointsPerSecond, height: height)
++            self.updateInsets()
++            self.scrollView.contentOffset = CGPoint(x: CGFloat(start) * self.pointsPerSecond - margin, y: 0.0)
++            self.start = start
++        }
++        self.update()
++    }
++
++    override func viewDidDisappear(_ animated: Bool) {
++        super.viewDidDisappear(animated)
++        self.stop()
++    }
++
++    private func updateInsets() {
++        let margin = LocalVisualsSoundTrimController.margin
++        self.scrollView.contentInset = UIEdgeInsets(top: 0.0, left: margin, bottom: 0.0, right: self.view.bounds.width - margin - CGFloat(self.length) * self.pointsPerSecond)
++    }
++
++    private func update() {
++        let margin = LocalVisualsSoundTrimController.margin
++        let scale = self.pointsPerSecond
++        let selected = CGFloat(self.length) * scale
++        let wave = self.waveView.frame
++        self.frameView.frame = CGRect(x: margin, y: wave.minY, width: selected, height: wave.height)
++        self.handleView.frame = CGRect(x: margin + selected - 22.0, y: wave.minY, width: 44.0, height: wave.height)
++        self.waveView.show(origin: -self.scrollView.contentOffset.x, step: scale / CGFloat(WaveView.barsPerSecond), selection: margin ..< (margin + selected))
++
++        func text(_ value: Double) -> String {
++            let tenths = Int((value * 10.0).rounded())
++            return String(format: "%d:%02d,%d", tenths / 600, tenths / 10 % 60, tenths % 10)
++        }
++        self.rangeLabel.text = "\(text(self.start)) – \(text(self.start + self.length))"
++    }
++
++    // MARK: Choosing
++
++    func scrollViewDidScroll(_ scrollView: UIScrollView) {
++        guard self.layoutWidth != 0.0 else {
++            return
++        }
++        let value = Double((scrollView.contentOffset.x + LocalVisualsSoundTrimController.margin) / self.pointsPerSecond)
++        self.start = max(0.0, min(self.duration - self.length, value))
++        self.update()
++    }
++
++    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
++        self.beginDrag()
++    }
++
++    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
++        if !decelerate {
++            self.endDrag()
++        }
++    }
++
++    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
++        self.endDrag()
++    }
++
++    @objc private func handlePanned(_ recognizer: UIPanGestureRecognizer) {
++        switch recognizer.state {
++        case .began:
++            // A track still moving would change the start under the finger.
++            self.scrollView.setContentOffset(self.scrollView.contentOffset, animated: false)
++            self.beginDrag()
++            self.lengthAtPan = self.length
++        case .changed:
++            let value = self.lengthAtPan + Double(recognizer.translation(in: self.view).x / self.pointsPerSecond)
++            self.length = max(self.minLength, min(min(self.maxLength, self.duration - self.start), value))
++            self.updateInsets()
++            self.update()
++        case .ended, .cancelled, .failed:
++            self.endDrag()
++        default:
++            break
++        }
++    }
++
++    private func beginDrag() {
++        if self.isPlaying {
++            self.stop()
++            self.resumeAfterDrag = true
++        }
++    }
++
++    private func endDrag() {
++        if self.resumeAfterDrag {
++            self.resumeAfterDrag = false
++            self.play()
++        }
++    }
++
++    private var selectedRange: CMTimeRange {
++        let start = self.available.start + CMTime(seconds: self.start, preferredTimescale: 44100)
++        return CMTimeRange(start: start, duration: CMTime(seconds: self.length, preferredTimescale: 44100)).intersection(self.available)
++    }
++
++    // MARK: Listening
++
++    @objc private func playPressed() {
++        self.resumeAfterDrag = false
++        if self.isPlaying {
++            self.stop()
++        } else {
++            self.play()
++        }
++    }
++
++    private func play() {
++        self.stop()
++        let range = self.selectedRange
++        self.isPlaying = true
++        self.updatePlayButton()
++        self.player.currentItem?.forwardPlaybackEndTime = range.end
++        self.player.seek(to: range.start, toleranceBefore: .zero, toleranceAfter: .zero)
++        self.endSession = self.audioSession({ [weak self] in
++            if let self, self.isPlaying {
++                self.player.play()
++            }
++        }, { [weak self] in
++            self?.stop()
++        })
++    }
++
++    private func stop() {
++        self.player.pause()
++        self.isPlaying = false
++        self.playhead.isHidden = true
++        self.updatePlayButton()
++        let endSession = self.endSession
++        self.endSession = nil
++        endSession?()
++    }
++
++    private func updatePlayButton() {
++        let name = self.isPlaying ? "stop.circle.fill" : "play.circle.fill"
++        self.playButton.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 56.0)), for: .normal)
++        self.playButton.accessibilityLabel = self.isPlaying ? "Стоп" : "Послушать"
++    }
++
++    private func updatePlayhead(_ time: CMTime) {
++        let position = (time - self.available.start).seconds - self.start
++        guard self.isPlaying, position >= 0.0, position <= self.length else {
++            self.playhead.isHidden = true
++            return
++        }
++        let wave = self.waveView.frame
++        self.playhead.isHidden = false
++        self.playhead.frame = CGRect(x: LocalVisualsSoundTrimController.margin + CGFloat(position) * self.pointsPerSecond - 1.0, y: wave.minY + 6.0, width: 2.0, height: wave.height - 12.0)
++    }
++
++    // MARK: Closing
++
++    @objc private func cancelPressed() {
++        self.dismiss(animated: true)
++    }
++
++    @objc private func donePressed() {
++        self.navigationItem.rightBarButtonItem?.isEnabled = false
++        self.stop()
++        let range = self.selectedRange
++        let completion = self.completion
++        self.dismiss(animated: true, completion: {
++            completion(range)
++        })
++    }
++}
++
++private final class HandleView: UIView {
++    let grip = UIView()
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.grip.isUserInteractionEnabled = false
++        self.grip.layer.cornerRadius = 5.0
++        self.addSubview(self.grip)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        self.grip.frame = CGRect(x: self.bounds.midX - 6.0, y: self.bounds.midY - 20.0, width: 10.0, height: 40.0)
++    }
++}
++
++/// Draws only what is on the screen, so the length of the file does not matter.
++private final class WaveView: UIView {
++    static let barsPerSecond = 4.0
++
++    var count = 0
++    private var levels: [Float] = []
++    private var loudest: Float = 0.01
++    private var origin: CGFloat = 0.0
++    private var step: CGFloat = 5.0
++    private var selection: Range<CGFloat> = 0.0 ..< 0.0
++    private let accent: UIColor
++    private let other: UIColor
++
++    init(accent: UIColor, other: UIColor) {
++        self.accent = accent
++        self.other = other
++        super.init(frame: .zero)
++        self.isOpaque = false
++        self.contentMode = .redraw
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    func append(_ levels: [Float]) {
++        self.levels.append(contentsOf: levels)
++        self.loudest = max(self.loudest, levels.max() ?? 0.0)
++        self.setNeedsDisplay()
++    }
++
++    func show(origin: CGFloat, step: CGFloat, selection: Range<CGFloat>) {
++        self.origin = origin
++        self.step = step
++        self.selection = selection
++        self.setNeedsDisplay()
++    }
++
++    override func draw(_ rect: CGRect) {
++        let first = max(0, Int(floor(-self.origin / self.step)))
++        let last = min(self.count, Int(ceil((self.bounds.width - self.origin) / self.step)))
++        guard first < last else {
++            return
++        }
++        let width = max(2.0, self.step * 0.55)
++        for index in first ..< last {
++            let center = self.origin + (CGFloat(index) + 0.5) * self.step
++            let level = index < self.levels.count ? CGFloat(self.levels[index] / self.loudest) : 0.0
++            let height = max(width, level * (self.bounds.height - 28.0))
++            (self.selection.contains(center) ? self.accent : self.other).setFill()
++            UIBezierPath(roundedRect: CGRect(x: center - width / 2.0, y: (self.bounds.height - height) / 2.0, width: width, height: height), cornerRadius: width / 2.0).fill()
++        }
++    }
++}
++
++private final class Loading {
++    private let lock = NSLock()
++    private var cancelled = false
++
++    var isCancelled: Bool {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        return self.cancelled
++    }
++
++    func cancel() {
++        self.lock.lock()
++        self.cancelled = true
++        self.lock.unlock()
++    }
++}
++
++/// Loudness of the whole track, given on the main thread in parts.
++private func readLevels(asset: AVAsset, track: AVAssetTrack, loading: Loading, update: @escaping ([Float]) -> Void) {
++    DispatchQueue.global(qos: .userInitiated).async {
++        let rate = 8000.0
++        guard let reader = try? AVAssetReader(asset: asset) else {
++            return
++        }
++        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
++            AVFormatIDKey: kAudioFormatLinearPCM,
++            AVSampleRateKey: rate,
++            AVNumberOfChannelsKey: 1,
++            AVLinearPCMBitDepthKey: 16,
++            AVLinearPCMIsFloatKey: false,
++            AVLinearPCMIsBigEndianKey: false,
++            AVLinearPCMIsNonInterleaved: false
++        ])
++        output.alwaysCopiesSampleData = false
++        guard reader.canAdd(output) else {
++            return
++        }
++        reader.add(output)
++        guard reader.startReading() else {
++            return
++        }
++        let samplesPerBar = Int(rate / WaveView.barsPerSecond)
++        var sum: Float = 0.0
++        var filled = 0
++        var ready: [Float] = []
++        func send() {
++            let part = ready
++            ready = []
++            DispatchQueue.main.async {
++                update(part)
++            }
++        }
++        while !loading.isCancelled, let buffer = output.copyNextSampleBuffer() {
++            guard let block = CMSampleBufferGetDataBuffer(buffer) else {
++                continue
++            }
++            var samples = [Int16](repeating: 0, count: CMBlockBufferGetDataLength(block) / 2)
++            let status = samples.withUnsafeMutableBytes { bytes -> OSStatus in
++                guard let base = bytes.baseAddress else {
++                    return -1
++                }
++                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: base)
++            }
++            guard status == kCMBlockBufferNoErr else {
++                continue
++            }
++            for sample in samples {
++                let value = Float(sample) / 32768.0
++                sum += value * value
++                filled += 1
++                if filled == samplesPerBar {
++                    ready.append((sum / Float(filled)).squareRoot())
++                    sum = 0.0
++                    filled = 0
++                }
++            }
++            if ready.count >= 200 {
++                send()
++            }
++        }
++        if loading.isCancelled {
++            reader.cancelReading()
++            return
++        }
++        if filled > 0 {
++            ready.append((sum / Float(filled)).squareRoot())
++        }
++        send()
++    }
++}
 diff --git a/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift b/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift
 new file mode 100644
-index 00000000..279666a0
+index 00000000..1fc9e256
 --- /dev/null
 +++ b/submodules/ChatListUI/Sources/LocalVisualsWelcome.swift
 @@ -0,0 +1,69 @@
@@ -2056,7 +2944,7 @@ index 00000000..279666a0
 +        })
 +    }
 +
-+    let text = "Люди с этим модом видят оформление, подарки и галочки друг друга, а подарки и GRAM из мода приходят в чаты. Всё это ненастоящее: продавать и покупать за такое нельзя.\n\nДля этого твой юзернейм и оформление из мода хранятся на сервере мода. Чтобы подтвердить, что юзернейм твой, мод на несколько секунд поставит код в твоё настоящее «О себе» и вернёт всё как было."
++    let text = "Люди с этим модом видят оформление, подарки и галочки друг друга, а подарки и GRAM из мода приходят в чаты. Всё это ненастоящее: продавать и покупать за такое нельзя.\n\nДля этого твой юзернейм и оформление из мода хранятся на сервере мода. ID аккаунта сервер только сверяет со списком банов. Чтобы подтвердить, что юзернейм твой, мод на несколько секунд поставит код в твоё настоящее «О себе» и вернёт всё как было."
 +    context.sharedContext.mainWindow?.present(textAlertController(context: context, title: "Это Larpgram", text: text, actions: [
 +        TextAlertAction(type: .genericAction, title: "Позже", action: {}),
 +        TextAlertAction(type: .defaultAction, title: "Продолжить", action: connect)
@@ -5323,10 +6211,10 @@ index 00000000..35cfcbbc
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
 new file mode 100644
-index 00000000..a30c0cb9
+index 00000000..d5547a21
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsHub.swift
-@@ -0,0 +1,1099 @@
+@@ -0,0 +1,1161 @@
 +import Foundation
 +import Postbox
 +import SwiftSignalKit
@@ -5545,7 +6433,7 @@ index 00000000..a30c0cb9
 +        var data: Data
 +    }
 +
-+    func send(_ path: String, body: Data?, token: String?) -> Signal<Response?, NoError> {
++    func send(_ path: String, body: Data?, token: String?, id: PeerId? = nil) -> Signal<Response?, NoError> {
 +        guard let url = self.baseURL.flatMap({ URL(string: path, relativeTo: $0) }) else {
 +            return .single(nil)
 +        }
@@ -5556,6 +6444,10 @@ index 00000000..a30c0cb9
 +            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 +            if let token {
 +                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
++            }
++            // Only compared with the banned ones, so that a new username does not lift a ban.
++            if let id {
++                request.setValue("\(id.id._internalGetInt64Value())", forHTTPHeaderField: "X-Account")
 +            }
 +            let task = self.session.dataTask(with: request) { data, response, _ in
 +                if let data, let response = response as? HTTPURLResponse {
@@ -5580,7 +6472,7 @@ index 00000000..a30c0cb9
 +        guard let token = UserDefaults.standard.string(forKey: LocalVisualsHub.tokenKey(account.peerId)) else {
 +            return .single(nil)
 +        }
-+        return self.send(path, body: body, token: token)
++        return self.send(path, body: body, token: token, id: account.peerId)
 +        |> map { response -> T? in
 +            guard let response else {
 +                return nil
@@ -6133,6 +7025,51 @@ index 00000000..a30c0cb9
 +        |> map { $0?.bans }
 +    }
 +
++    /// Everyone who asks the owner to lift the ban, every minute while the app is on the screen. Nobody else asks the server.
++    public func appeals(account: Account, inForeground: Signal<Bool, NoError>) -> Signal<[BannedPerson], NoError> {
++        let load = deferred { () -> Signal<[BannedPerson]?, NoError> in
++            return self.isOwner(account.peerId) ? self.bans(account: account) : .single(nil)
++        }
++        return inForeground
++        |> distinctUntilChanged
++        |> map { inForeground -> Signal<[BannedPerson]?, NoError> in
++            guard inForeground else {
++                return .complete()
++            }
++            return (load |> then(.complete() |> suspendAwareDelay(60.0, queue: Queue.concurrentDefaultQueue()))) |> restart
++        }
++        |> switchToLatest
++        |> mapToSignal { bans -> Signal<[BannedPerson], NoError> in
++            return bans.map { .single($0.filter { $0.appeal != nil }) } ?? .complete()
++        }
++    }
++
++    public struct BanSound {
++        public static let maxSize = 650_000
++        public static let maxDuration = 15.0
++        /// Nil when the owner has not chosen any.
++        public var data: Data?
++    }
++
++    /// What plays on the screen about a ban; nil when there was no answer. Only the owner and the banned get it.
++    public func banSound(account: Account) -> Signal<BanSound?, NoError> {
++        struct Answer: Decodable {
++            var sound: String?
++        }
++        return self.request(Answer.self, account: account, path: "sound")
++        |> map { answer in
++            return answer.map { BanSound(data: $0.sound.flatMap { Data(base64Encoded: $0) }) }
++        }
++    }
++
++    public func setBanSound(account: Account, _ data: Data?) -> Signal<Bool, NoError> {
++        guard let body = try? JSONSerialization.data(withJSONObject: ["sound": data.map { $0.base64EncodedString() as Any } ?? NSNull()]) else {
++            return .single(false)
++        }
++        return self.request(Done.self, account: account, path: "sound", body: body)
++        |> map { $0 != nil }
++    }
++
 +    public enum BanResult {
 +        case done
 +        case noUsername
@@ -6144,12 +7081,13 @@ index 00000000..a30c0cb9
 +            var names: [String]
 +            var reason: String
 +            var until: Int32
++            var id: String
 +        }
 +        return account.postbox.transaction { transaction -> [String] in
 +            return (transaction.getPeer(peerId) as? TelegramUser).flatMap(LocalVisualsHub.names) ?? []
 +        }
 +        |> mapToSignal { names -> Signal<BanResult, NoError> in
-+            guard !names.isEmpty, let body = try? JSONEncoder().encode(Request(names: names, reason: reason, until: until)) else {
++            guard !names.isEmpty, let body = try? JSONEncoder().encode(Request(names: names, reason: reason, until: until, id: "\(peerId.id._internalGetInt64Value())")) else {
 +                return .single(.noUsername)
 +            }
 +            return self.request(Done.self, account: account, path: "ban", body: body)
@@ -6171,6 +7109,18 @@ index 00000000..a30c0cb9
 +    public struct GivenMark: Decodable, Equatable {
 +        public var person: String
 +        public var mark: String
++    }
++
++    /// People whose mark everyone with the mod sees anyway. Whoever hid it is only in the number.
++    public func peopleWithMarks(account: Account) -> Signal<[GivenMark]?, NoError> {
++        struct List: Decodable {
++            var badges: [String: String]
++        }
++        return self.request(List.self, account: account, path: "badges")
++        |> map { list in
++            // The team of Telegram has its mark without having the mod.
++            return list?.badges.filter { $0.value != Badge.telegram.rawValue }.sorted { $0.key < $1.key }.map { GivenMark(person: $0.key, mark: $0.value) }
++        }
 +    }
 +
 +    /// Marks the owner gave by hand, and the team of Telegram.
@@ -9831,17 +10781,17 @@ index 00000000..ca63ee64
 +}
 diff --git a/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
 new file mode 100644
-index 00000000..039cef69
+index 00000000..b163184d
 --- /dev/null
 +++ b/submodules/TelegramCore/Sources/LocalVisuals/LocalVisualsUpdate.swift
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,113 @@
 +import Foundation
 +import SwiftSignalKit
 +
 +/// New versions of the mod, from the releases on GitHub.
 +public enum LocalVisualsUpdate {
 +    /// The tag of the release has the same number: v1.1.
-+    public static let version = "1.7.1"
++    public static let version = "1.7.2"
 +    public static let page = "https://github.com/vantus0945-ops/larpgram/releases/latest"
 +
 +    /// A file of the release, made by tools/version_file.py: the API of GitHub refuses phones that share an address.
@@ -9908,6 +10858,21 @@ index 00000000..039cef69
 +            return ActionDisposable {
 +                task.cancel()
 +            }
++        }
++    }
++
++    /// Asks every time the app is opened, and every six hours while it stays open. Nothing is skipped: the old version keeps reminding.
++    public static func available(inForeground: Signal<Bool, NoError>) -> Signal<AppUpdateInfo, NoError> {
++        return inForeground
++        |> distinctUntilChanged
++        |> mapToSignal { inForeground -> Signal<AppUpdateInfo?, NoError> in
++            guard inForeground else {
++                return .complete()
++            }
++            return (self.load() |> then(.complete() |> suspendAwareDelay(6.0 * 60.0 * 60.0, queue: .concurrentDefaultQueue()))) |> restart
++        }
++        |> mapToSignal { info -> Signal<AppUpdateInfo, NoError> in
++            return info.map { .single($0) } ?? .complete()
 +        }
 +    }
 +
@@ -11876,6 +12841,32 @@ index ef64c4b8..914766e8 100644
          case let channel as TelegramChannel:
              return channel.profileBackgroundEmojiId
          default:
+diff --git a/submodules/TelegramUI/Components/AnimationCache/Sources/AnimationCache.swift b/submodules/TelegramUI/Components/AnimationCache/Sources/AnimationCache.swift
+index 6c6391bb..30e8f4cf 100644
+--- a/submodules/TelegramUI/Components/AnimationCache/Sources/AnimationCache.swift
++++ b/submodules/TelegramUI/Components/AnimationCache/Sources/AnimationCache.swift
+@@ -93,6 +93,21 @@ public struct AnimationCacheItemDrawingSurface {
+     }
+ }
+ 
++/// Converting animations for the cache takes whole cores. A scroll or a transition asks it to wait for a moment;
++/// the wait ends by itself.
++public enum AnimationCacheLoad {
++    private static let waitsUntil = Atomic<Double>(value: 0.0)
++
++    public static func wait(for duration: Double) {
++        let time = CACurrentMediaTime() + duration
++        let _ = self.waitsUntil.modify { max($0, time) }
++    }
++
++    public static var isWaiting: Bool {
++        return CACurrentMediaTime() < self.waitsUntil.with { $0 }
++    }
++}
++
+ public protocol AnimationCacheItemWriter: AnyObject {
+     var queue: Queue { get }
+     var isCancelled: Bool { get }
 diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
 index 67774e5c..9487a18e 100644
 --- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
@@ -11973,11 +12964,66 @@ index 2166c081..e8b0957e 100644
              if self.v2SearchDisplayController != nil {
                  self.deactivateSearch(animated: true)
                  return
+diff --git a/submodules/TelegramUI/Components/DCTAnimationCacheImpl/Sources/DCTAnimationCacheImpl.swift b/submodules/TelegramUI/Components/DCTAnimationCacheImpl/Sources/DCTAnimationCacheImpl.swift
+index cd2c8f6e..73061264 100644
+--- a/submodules/TelegramUI/Components/DCTAnimationCacheImpl/Sources/DCTAnimationCacheImpl.swift
++++ b/submodules/TelegramUI/Components/DCTAnimationCacheImpl/Sources/DCTAnimationCacheImpl.swift
+@@ -145,6 +145,10 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
+     }
+     let innerQueue: Queue
+     var isCancelled: Bool = false
++    /// Set for whole animations: first frames are needed at once.
++    var waitsForScrolling: Bool = false
++    /// Has frames already: cheaper to finish than to convert it from the beginning the next time.
++    private(set) var isStarted: Bool = false
+     
+     private let compressedPath: String
+     private var file: ManagedFile?
+@@ -190,6 +194,10 @@ private final class AnimationCacheItemWriterImpl: AnimationCacheItemWriter {
+     }
+     
+     func add(with drawingBlock: (AnimationCacheItemDrawingSurface) -> Double?, proposedWidth: Int, proposedHeight: Int, insertKeyframe: Bool) {
++        self.isStarted = true
++        while self.waitsForScrolling && !self.isCancelled && AnimationCacheLoad.isWaiting {
++            usleep(10000)
++        }
+         do {
+             try self.lock.throwingLocked {
+                 let width = roundUp(proposedWidth, multiple: 16)
+@@ -1294,6 +1302,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
+         private final class ItemContext {
+             let subscribers = Bag<(AnimationCacheItemResult) -> Void>()
+             let disposable = MetaDisposable()
++            var isStarted: () -> Bool = { false }
+             
+             deinit {
+                 self.disposable.dispose()
+@@ -1397,6 +1406,11 @@ public final class DCTAnimationCacheImpl: AnimationCache {
+                     return EmptyDisposable
+                 }
+                 
++                writer.waitsForScrolling = true
++                itemContext.isStarted = { [weak writer] in
++                    return writer?.isStarted ?? false
++                }
++                
+                 let fetchDisposable = MetaDisposable()
+                 fetchDisposable.set(fetch(AnimationCacheFetchOptions(size: size, writer: writer, firstFrameOnly: false)))
+                 
+@@ -1415,7 +1429,7 @@ public final class DCTAnimationCacheImpl: AnimationCache {
+                         return
+                     }
+                     itemContext.subscribers.remove(index)
+-                    if itemContext.subscribers.isEmpty {
++                    if itemContext.subscribers.isEmpty && !itemContext.isStarted() {
+                         itemContext.disposable.dispose()
+                         strongSelf.itemContexts.removeValue(forKey: key)
+                     }
 diff --git a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
-index 6a4bec26..01b1f439 100644
+index 6a4bec26..c2b10244 100644
 --- a/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
 +++ b/submodules/TelegramUI/Components/Gifts/GiftItemComponent/Sources/GiftItemComponent.swift
-@@ -422,6 +422,22 @@ public final class GiftItemComponent: Component {
+@@ -422,6 +422,26 @@ public final class GiftItemComponent: Component {
          private let lastFrameDisposable = MetaDisposable()
          private var modelHidden = false
  
@@ -11992,6 +13038,10 @@ index 6a4bec26..01b1f439 100644
 +            guard self.isAnimationPaused != paused else {
 +                return
 +            }
++            // One that has played to its end would start again after the pause.
++            if paused && self.superview != nil, let animationLayer = self.animationLayer, !animationLayer.shouldBeAnimating {
++                return
++            }
 +            self.isAnimationPaused = paused
 +            self.animationLayer?.isVisibleForAnimations = (self.component?.allowAnimations ?? true) && !paused
 +        }
@@ -12000,8 +13050,13 @@ index 6a4bec26..01b1f439 100644
          public func setModelHidden(_ hidden: Bool) {
              self.modelHidden = hidden
              self.animationLayer?.isHidden = hidden
-@@ -969,7 +985,7 @@ public final class GiftItemComponent: Component {
-                     pointSize: CGSize(width: iconSize.width * 2.0, height: iconSize.height * 2.0),
+@@ -966,10 +986,11 @@ public final class GiftItemComponent: Component {
+                     renderer: component.context.animationRenderer,
+                     unique: false,
+                     placeholderColor: placeholderColor,
+-                    pointSize: CGSize(width: iconSize.width * 2.0, height: iconSize.height * 2.0),
++                    // Drawn at 2x: these are exactly the pixels of a 3x screen.
++                    pointSize: CGSize(width: iconSize.width * 1.5, height: iconSize.height * 1.5),
                      loopCount: 1
                  )
 -                animationLayer.isVisibleForAnimations = component.allowAnimations
@@ -12009,7 +13064,7 @@ index 6a4bec26..01b1f439 100644
                  self.animationLayer = animationLayer
                  
                  if let patternView = self.patternView.view {
-@@ -1491,7 +1507,14 @@ public final class GiftItemComponent: Component {
+@@ -1491,7 +1512,14 @@ public final class GiftItemComponent: Component {
                          if case .custom = ribbon.color {
                              direction = .mirroredDiagonal
                          }
@@ -12025,7 +13080,7 @@ index 6a4bec26..01b1f439 100644
                      }
                      
                      var ribbonOffset: CGPoint = CGPoint(x: 2.0, y: -2.0)
-@@ -1518,7 +1541,7 @@ public final class GiftItemComponent: Component {
+@@ -1518,7 +1546,7 @@ public final class GiftItemComponent: Component {
                  }
              }
              
@@ -12034,7 +13089,7 @@ index 6a4bec26..01b1f439 100644
                  let avatarNode: AvatarNode
                  if let current = self.avatarNode {
                      avatarNode = current
-@@ -1601,7 +1624,7 @@ public final class GiftItemComponent: Component {
+@@ -1601,7 +1629,7 @@ public final class GiftItemComponent: Component {
              
              var iconBackgroundSize: CGSize?
              if component.isEditing {
@@ -12043,7 +13098,7 @@ index 6a4bec26..01b1f439 100644
                      iconBackgroundSize = CGSize(width: 48.0, height: 48.0)
                  }
              } else {
-@@ -1647,7 +1670,7 @@ public final class GiftItemComponent: Component {
+@@ -1647,7 +1675,7 @@ public final class GiftItemComponent: Component {
                  iconBackground.layer.animateScale(from: 1.0, to: 0.01, duration: 0.2, removeOnCompletion: false)
              }
              
@@ -12052,7 +13107,7 @@ index 6a4bec26..01b1f439 100644
                  let pinnedIcon: UIImageView
                  if let currentIcon = self.pinnedIcon {
                      pinnedIcon = currentIcon
-@@ -1891,6 +1914,10 @@ public final class GiftItemComponent: Component {
+@@ -1891,6 +1919,10 @@ public final class GiftItemComponent: Component {
                      checkTheme = CheckNodeTheme(theme: component.theme, style: .plain)
                      checkFrame = checkFrame.insetBy(dx: 2.0, dy: 2.0)
                  }
@@ -12063,7 +13118,7 @@ index 6a4bec26..01b1f439 100644
                  
                  var isAnimated = true
                  let checkLayer: CheckLayer
-@@ -1906,6 +1933,9 @@ public final class GiftItemComponent: Component {
+@@ -1906,6 +1938,9 @@ public final class GiftItemComponent: Component {
                  checkLayer.theme = checkTheme
                  checkLayer.frame = checkFrame
                  checkLayer.setSelected(component.isSelected, animated: isAnimated)
@@ -12337,6 +13392,21 @@ index 5178c0f0..675ce091 100644
      guard let data = context.currentAppConfiguration.with({ $0 }).data, let enabled = data["stars_resale_ton_topup_enabled"] as? Bool, enabled else {
          return false
      }
+diff --git a/submodules/TelegramUI/Components/LottieAnimationCache/Sources/LottieAnimationCache.swift b/submodules/TelegramUI/Components/LottieAnimationCache/Sources/LottieAnimationCache.swift
+index 8ded6dd0..dfe3ebb4 100644
+--- a/submodules/TelegramUI/Components/LottieAnimationCache/Sources/LottieAnimationCache.swift
++++ b/submodules/TelegramUI/Components/LottieAnimationCache/Sources/LottieAnimationCache.swift
+@@ -8,6 +8,10 @@ import WebPBinding
+ 
+ public func cacheLottieAnimation(data: Data, width: Int, height: Int, keyframeOnly: Bool, writer: AnimationCacheItemWriter, firstFrameOnly: Bool, customColor: UIColor?) {
+     let work: () -> Void = {
++        if writer.isCancelled {
++            writer.finish()
++            return
++        }
+         let decompressedData = TGGUnzipData(data, 2 * 1024 * 1024) ?? data
+         guard let animation = makeLottieInstance(data: decompressedData, fitzModifier: .none, colorReplacements: nil) else {
+             writer.finish()
 diff --git a/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift b/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift
 index d252f026..5119039d 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift
@@ -12787,11 +13857,31 @@ index d0857f9b..3c4da012 100644
                      let finalItemsCount = items.count
                      
                      if finalItemsCount > itemsCount {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/BUILD b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/BUILD
+index 3310326a..c86b7757 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/BUILD
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/BUILD
+@@ -48,6 +48,7 @@ swift_library(
+         "//submodules/Components/MultilineTextComponent",
+         "//submodules/TelegramUI/Components/TabSelectorComponent",
+         "//submodules/TelegramUI/Components/Settings/LanguageSelectionScreen",
++        "//submodules/TelegramUI/Components/AnimationCache",
+         "//submodules/TelegramUI/Components/Gifts/GiftItemComponent",
+         "//submodules/TelegramUI/Components/Gifts/GiftViewScreen",
+         "//submodules/TelegramUI/Components/Gifts/GiftUnpinScreen",
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
-index 08011565..56e9fb00 100644
+index 08011565..b2dd9dde 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
-@@ -60,6 +60,8 @@ final class GiftsListView: UIView {
+@@ -19,6 +19,7 @@ import BalancedTextComponent
+ import Markdown
+ import PeerInfoPaneNode
+ import GiftItemComponent
++import AnimationCache
+ import PlainButtonComponent
+ import GiftViewScreen
+ import SolidRoundedButtonNode
+@@ -60,6 +61,8 @@ final class GiftsListView: UIView {
      private var currentParams: (size: CGSize, sideInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, isScrollingLockedAtTop: Bool, expandProgress: CGFloat, presentationData: PresentationData)?
      private var visibleBounds: CGRect?
      private var topInset: CGFloat?
@@ -12800,7 +13890,7 @@ index 08011565..56e9fb00 100644
      
      private var theme: PresentationTheme?
      private let presentationDataPromise = Promise<PresentationData>()
-@@ -116,6 +118,9 @@ final class GiftsListView: UIView {
+@@ -116,6 +119,9 @@ final class GiftsListView: UIView {
      private(set) var pinnedReferences: [StarGiftReference] = []
      private var isReordering: Bool = false
      private var reorderingItem: (id: AnyHashable, initialPosition: CGPoint, position: CGPoint)?
@@ -12810,7 +13900,7 @@ index 08011565..56e9fb00 100644
      private var reorderedReferences: [StarGiftReference]? {
          didSet {
              self.reorderedReferencesPromise.set(self.reorderedReferences)
-@@ -131,6 +136,7 @@ final class GiftsListView: UIView {
+@@ -131,6 +137,7 @@ final class GiftsListView: UIView {
      private var reorderedPinnedReferencesPromise = ValuePromise<Set<StarGiftReference>?>(nil)
      
      private var reorderRecognizer: ReorderGestureRecognizer?
@@ -12818,7 +13908,7 @@ index 08011565..56e9fb00 100644
      
      let maxPinnedCount: Int
      
-@@ -231,7 +237,8 @@ final class GiftsListView: UIView {
+@@ -231,7 +238,8 @@ final class GiftsListView: UIView {
                  guard let self, let (id, item) = self.item(at: point) else {
                      return (allowed: false, requiresLongPress: false, id: nil, item: nil)
                  }
@@ -12828,7 +13918,7 @@ index 08011565..56e9fb00 100644
              },
              willBegin: { point in
              },
-@@ -302,11 +309,13 @@ final class GiftsListView: UIView {
+@@ -302,11 +310,13 @@ final class GiftsListView: UIView {
      
      deinit {
          self.dataDisposable?.dispose()
@@ -12843,7 +13933,7 @@ index 08011565..56e9fb00 100644
                  return (id, visibleItem.1)
              }
          }
-@@ -332,11 +341,27 @@ final class GiftsListView: UIView {
+@@ -332,11 +342,27 @@ final class GiftsListView: UIView {
          }
      }
      
@@ -12871,7 +13961,7 @@ index 08011565..56e9fb00 100644
              
              if !isReordering, let _ = self.reorderedReferences, let starsProducts = self.starsProducts {
                  if let collectionId = self.profileGifts.collectionId {
-@@ -348,13 +373,11 @@ final class GiftsListView: UIView {
+@@ -348,13 +374,11 @@ final class GiftsListView: UIView {
                      }
                      let _ = self.giftsCollections?.reorderGifts(id: collectionId, gifts: orderedReferences).start()
                  } else {
@@ -12889,7 +13979,7 @@ index 08011565..56e9fb00 100644
                  }
                  
                  Queue.mainQueue().after(1.0) {
-@@ -378,12 +401,25 @@ final class GiftsListView: UIView {
+@@ -378,12 +402,25 @@ final class GiftsListView: UIView {
          
          if self.reorderingItem?.id != mappedItem?.0 {
              if let (id, visibleItem) = mappedItem, let view = visibleItem.view {
@@ -12915,7 +14005,7 @@ index 08011565..56e9fb00 100644
          }
      }
      
-@@ -392,12 +428,17 @@ final class GiftsListView: UIView {
+@@ -392,12 +429,17 @@ final class GiftsListView: UIView {
              let targetPosition = CGPoint(x: initialPosition.x + distance.x, y: initialPosition.y + distance.y)
              self.reorderingItem = (id, initialPosition, targetPosition)
              self.updateScrolling(transition: .immediate)
@@ -12933,7 +14023,7 @@ index 08011565..56e9fb00 100644
                      if let view = visibleItem.1.view, view.frame.contains(targetPosition), let reorderItemReference = self.starsItems[id]?.0 {
                          if let targetIndex = starsProducts.firstIndex(where: { $0.reference == visibleItem.0 }) {
                              self.reorderIfPossible(reference: reorderItemReference, toIndex: targetIndex)
-@@ -409,6 +450,91 @@ final class GiftsListView: UIView {
+@@ -409,6 +451,91 @@ final class GiftsListView: UIView {
          }
      }
      
@@ -13025,7 +14115,7 @@ index 08011565..56e9fb00 100644
      private var isCollection: Bool {
          return self.profileGifts.collectionId != nil
      }
-@@ -417,6 +543,18 @@ final class GiftsListView: UIView {
+@@ -417,6 +544,18 @@ final class GiftsListView: UIView {
          if let items = self.starsProducts {
              var toIndex = toIndex
              
@@ -13044,7 +14134,7 @@ index 08011565..56e9fb00 100644
              let maxPinnedIndex: Int?
              if self.isCollection {
                  maxPinnedIndex = items.count - 1
-@@ -501,6 +639,28 @@ final class GiftsListView: UIView {
+@@ -501,6 +640,39 @@ final class GiftsListView: UIView {
          return super.point(inside: point, with: event)
      }
          
@@ -13052,11 +14142,23 @@ index 08011565..56e9fb00 100644
 +        let time = CACurrentMediaTime()
 +        let previous = self.lastScroll
 +        self.lastScroll = (y, time)
-+        guard isScrolling, let previous, time > previous.time, time - previous.time < 0.1, abs(y - previous.y) / CGFloat(time - previous.time) > 1200.0 else {
++        guard isScrolling, let previous, time > previous.time, time - previous.time < 0.15, y != previous.y else {
 +            return false
 +        }
++        AnimationCacheLoad.wait(for: 0.25)
++        guard abs(y - previous.y) / CGFloat(time - previous.time) > 400.0 else {
++            return false
++        }
++        self.pauseAnimations(duration: 0.12)
++        return true
++    }
++    
++    private func pauseAnimations(duration: Double) {
++        for (_, item) in self.starsItems {
++            (item.1.view as? GiftItemComponent.View)?.setAnimationPaused(true)
++        }
 +        self.resumeAnimationsTimer?.invalidate()
-+        let timer = SwiftSignalKit.Timer(timeout: 0.12, repeat: false, completion: { [weak self] in
++        let timer = SwiftSignalKit.Timer(timeout: duration, repeat: false, completion: { [weak self] in
 +            guard let self else {
 +                return
 +            }
@@ -13067,13 +14169,12 @@ index 08011565..56e9fb00 100644
 +        }, queue: Queue.mainQueue())
 +        self.resumeAnimationsTimer = timer
 +        timer.start()
-+        return true
 +    }
 +    
      func updateScrolling(interactive: Bool = false, topInset: CGFloat, visibleBounds: CGRect, transition: ComponentTransition) -> CGFloat {
          self.topInset = topInset
          self.visibleBounds = visibleBounds
-@@ -519,14 +679,40 @@ final class GiftsListView: UIView {
+@@ -519,14 +691,40 @@ final class GiftsListView: UIView {
          
          let starsOptionSize = CGSize(width: optionWidth, height: defaultOptionWidth)
                      
@@ -13116,7 +14217,7 @@ index 08011565..56e9fb00 100644
              }
              
              if isVisible {
-@@ -540,6 +726,18 @@ final class GiftsListView: UIView {
+@@ -540,6 +738,18 @@ final class GiftsListView: UIView {
                  let stableId = product.reference?.stringValue ?? "\(index)"
                  let id = "\(stableId)_\(info)"
                  let itemId = AnyHashable(id)
@@ -13135,7 +14236,7 @@ index 08011565..56e9fb00 100644
                  validIds.append(itemId)
                  
                  var itemTransition = transition
-@@ -622,10 +820,10 @@ final class GiftsListView: UIView {
+@@ -622,10 +832,10 @@ final class GiftsListView: UIView {
                              resellPrice: resellAmount?.amount.value,
                              resellPriceCurrency: resellAmount?.currency ?? .stars,
                              isHidden: !product.savedToProfile,
@@ -13148,7 +14249,7 @@ index 08011565..56e9fb00 100644
                              tintsColors: self.tintsColors,
                              baseTheme: self.tintsColors ? self.baseTheme?() : nil,
                              // v2 (its look switch is on only there): glass tiles, as iOS 27's coloured glass buttons (the user,
-@@ -646,6 +844,17 @@ final class GiftsListView: UIView {
+@@ -646,6 +856,17 @@ final class GiftsListView: UIView {
                                      }
                                      self.selectionUpdated()
                                      self.updateScrolling(transition: .easeInOut(duration: 0.25))
@@ -13166,7 +14267,17 @@ index 08011565..56e9fb00 100644
                                  } else if self.isReordering {
                                      if case .unique = product.gift, !product.pinnedToTop, let reference = product.reference, let items = self.starsProducts {
                                          if self.pinnedReferences.count >= self.maxPinnedCount {
-@@ -745,6 +954,9 @@ final class GiftsListView: UIView {
+@@ -676,6 +897,9 @@ final class GiftsListView: UIView {
+                                         }
+                                     }
+                                 } else {
++                                    // The sheet has the processor to itself while it opens.
++                                    AnimationCacheLoad.wait(for: 0.6)
++                                    self.pauseAnimations(duration: 0.6)
+                                     let allSubjects: [GiftViewScreen.Subject] = (self.starsProducts ?? []).map { .profileGift(self.peerId, $0) }
+                                     let index = self.starsProducts?.firstIndex(where: { $0 == product }) ?? 0
+                                     
+@@ -745,6 +969,9 @@ final class GiftsListView: UIView {
                                          updateGiftLocally: { [weak self] reference, gift in
                                              self?.profileGifts.updateUniqueGiftLocally(reference: reference, gift: gift)
                                          },
@@ -13176,7 +14287,7 @@ index 08011565..56e9fb00 100644
                                          togglePinnedToTop: { [weak self] reference, pinnedToTop in
                                              guard let self else {
                                                  return false
-@@ -800,6 +1012,9 @@ final class GiftsListView: UIView {
+@@ -800,6 +1027,9 @@ final class GiftsListView: UIView {
                  )
                  if let itemView = visibleItem.view {
                      if itemView.superview == nil {
@@ -13186,7 +14297,7 @@ index 08011565..56e9fb00 100644
                          self.addSubview(itemView)
                          
                          if !transition.animation.isImmediate {
-@@ -812,6 +1027,13 @@ final class GiftsListView: UIView {
+@@ -812,6 +1042,13 @@ final class GiftsListView: UIView {
                      if let reorderingItem = self.reorderingItem, itemId == reorderingItem.id {
                          itemFrame = itemFrame.size.centered(around: reorderingItem.position)
                          isReordering = true
@@ -13200,7 +14311,7 @@ index 08011565..56e9fb00 100644
                      }
                      if self.isReordering, itemView.layer.animation(forKey: "position") != nil && !isReordering {
                      } else {
-@@ -823,7 +1045,7 @@ final class GiftsListView: UIView {
+@@ -823,7 +1060,7 @@ final class GiftsListView: UIView {
                          itemView.layer.allowsGroupOpacity = true
                      }
                      
@@ -13920,20 +15031,22 @@ index 6444271d..119f2962 100644
                      PresentationAppIcon(name: "New1", imageName: "New1"),
                      PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
 diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
-index 36e9aaa0..ed0a7b4d 100644
+index 36e9aaa0..9954c75d 100644
 --- a/submodules/TelegramUI/Sources/ApplicationContext.swift
 +++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
-@@ -155,6 +155,9 @@ final class AuthorizedApplicationContext {
+@@ -155,6 +155,11 @@ final class AuthorizedApplicationContext {
      private var showCallsTabDisposable: Disposable?
      private var showNewsTab: Bool
      private var showNewsTabDisposable: Disposable?
 +    private var localTabsDisposable: Disposable?
 +    private var localBanDisposable: Disposable?
 +    private var localUpdateDisposable: Disposable?
++    private var localAppeals: LocalVisualsAppeals?
++    private weak var localUpdateController: ViewController?
      private var enablePostboxTransactionsDiposable: Disposable?
      
      init(sharedApplicationContext: SharedApplicationContext, mainWindow: Window1, context: AccountContextImpl, accountManager: AccountManager<TelegramAccountManagerTypes>, showCallsTab: Bool, reinitializedNotificationSettings: @escaping () -> Void) {
-@@ -847,6 +850,55 @@ final class AuthorizedApplicationContext {
+@@ -847,6 +852,59 @@ final class AuthorizedApplicationContext {
              self.rootController.updateRootControllers(showCallsTab: self.showCallsTab, showNewsTab: value)
          })
          
@@ -13946,7 +15059,10 @@ index 36e9aaa0..ed0a7b4d 100644
 +                return
 +            }
 +            self.rootController.pushViewController(controller)
++            playLocalVisualsBanSound(context: self.context)
 +        })
++
++        self.localAppeals = LocalVisualsAppeals(context: context)
 +
 +        // Once at launch; the menu of the mod has it too.
 +        Queue.mainQueue().after(2.0) { [weak self] in
@@ -13956,15 +15072,16 @@ index 36e9aaa0..ed0a7b4d 100644
 +            presentLocalVisualsWelcome(context: self.context)
 +        }
 +
-+        self.localUpdateDisposable = (LocalVisualsUpdate.available()
++        self.localUpdateDisposable = (LocalVisualsUpdate.available(inForeground: context.sharedContext.applicationBindings.applicationInForeground)
 +        |> deliverOnMainQueue).start(next: { [weak self] info in
-+            guard let self else {
++            // Still on the screen from the last time.
++            guard let self, self.localUpdateController?.view.window == nil else {
 +                return
 +            }
-+            LocalVisualsUpdate.markShown(info)
 +            let controller = updateInfoController(context: self.context, appUpdateInfo: info, openModPage: { [weak self] in
 +                self?.context.sharedContext.applicationBindings.openUrl(LocalVisualsUpdate.page)
 +            })
++            self.localUpdateController = controller
 +            self.mainWindow.present(controller, on: .update)
 +        })
 +
@@ -13989,7 +15106,7 @@ index 36e9aaa0..ed0a7b4d 100644
          self.rootController.setForceInCallStatusBar((self.context.sharedContext as! SharedAccountContextImpl).currentCallStatusBarNode)
          if let groupCallController = self.context.sharedContext.currentGroupCallController as? VoiceChatController {
              if let overlayController = groupCallController.currentOverlayController {
-@@ -859,6 +911,9 @@ final class AuthorizedApplicationContext {
+@@ -859,6 +917,9 @@ final class AuthorizedApplicationContext {
      deinit {
          self.context.account.postbox.clearCaches()
          self.showNewsTabDisposable?.dispose()
