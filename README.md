@@ -1,10 +1,16 @@
+<img src="media/icon.png" width="96" alt="">
+
 # Larpgram
 
-Неофициальный мод Telegram для iPhone и Mac. Сделан на открытом коде [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) и [Telegram для macOS](https://github.com/TelegramMessenger/telegram-macos) 13.5 и с Telegram никак не связан.
+Неофициальный мод Telegram для iPhone и Mac. Premium, подарки, юзернеймы и баланс в нём можно нарисовать себе какие угодно, а друзья с модом увидят твой профиль таким же.
 
-**Деньги, подарки, Premium и галочки в моде ненастоящие.** Они существуют только на экране мода. Их нельзя продать, вывести или потратить.
+**[Скачать для iPhone и Mac](https://github.com/dolonelinesss/larpgram/releases/latest)** · [Установка](#установка-на-iphone) · [Безопасность](#безопасность) · [In English](#in-english)
 
-*Unofficial Telegram mod for iPhone and Mac. All balances, gifts, Premium and badges it shows are fake and only visible inside the mod.*
+![Профиль, подарки и крафт в Larpgram](media/larpgram.webp)
+
+*Деньги, подарки, Premium и галочки ненастоящие. Они существуют только на экране мода, их нельзя продать, вывести или потратить.*
+
+Сделан на открытом коде [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) и [Telegram для macOS](https://github.com/TelegramMessenger/telegram-macos) 13.5 и с Telegram никак не связан.
 
 ## Что умеет
 
@@ -21,6 +27,12 @@
 - Привязка айфона и мака: оформление на них одинаковое
 - Пока визуал включён, настоящие звёзды, GRAM и подарки потратить нельзя
 
+### На маке то же самое
+
+![Профиль в Larpgram на маке](media/mac.webp)
+
+Привяжи айфон к маку, и оформление на них будет одинаковым.
+
 ## Безопасность
 
 - **Аккаунт не ворует.** Пароли, коды входа, настоящий номер телефона, контакты и переписку мод на свой сервер не отправляет.
@@ -33,12 +45,12 @@
 
 ## Галочки
 
-| Галочка | Что значит |
-| --- | --- |
-| Бирюзовая | У человека стоит мод |
-| Розовое сердце | Поддержал мод |
-| Золотая корона | Владелец мода |
-| Фиолетовая звезда | Работает в Telegram. Стоит для справки: эти люди к моду отношения не имеют и его не поддерживали |
+| | Галочка | Что значит |
+| :---: | --- | --- |
+| <img src="media/member.webp" width="36" alt=""> | Бирюзовая | У человека стоит мод |
+| <img src="media/supporter.webp" width="36" alt=""> | Розовое сердце | Поддержал мод |
+| <img src="media/owner.webp" width="36" alt=""> | Золотая корона | Владелец мода |
+| <img src="media/telegram.webp" width="36" alt=""> | Фиолетовая звезда | Работает в Telegram. Стоит для справки: эти люди к моду отношения не имеют и его не поддерживали |
 
 Их видно только в моде. С настоящей верификацией Telegram они не связаны. Если выключить «Нашу галочку» в меню мода, твою галочку не увидят другие, а ты не увидишь чужие.
 
@@ -94,7 +106,12 @@
 
 Сообщения, настоящий номер телефона и доступ к аккаунту на сервер не уходят. Чтобы подтвердить юзернейм, мод на несколько секунд ставит код в твоё «О себе» и возвращает текст обратно.
 
-## Сборка для iPhone
+## Сборка из исходников
+
+<details>
+<summary>Показать шаги для iPhone и Mac</summary>
+
+### iPhone
 
 Нужен Mac с Xcode 27.1 и свои `api_id` и `api_hash` с [my.telegram.org](https://my.telegram.org).
 
@@ -109,7 +126,7 @@ cp ../config.example.json ../config.json   # впиши свои ключи
 
 Дальше собирай по инструкции в `src/README.md`, указав `../config.json` как файл настроек.
 
-## Сборка для Mac
+### Mac
 
 Нужен Xcode 27.2, Rust и Lean. Сначала подготовь исходники [telegram-macos](https://github.com/TelegramMessenger/telegram-macos) на коммите `46a3378e` по их инструкции, вместе с подмодулями. Потом:
 
@@ -130,6 +147,8 @@ enum LarpgramKeys {
 
 И собирай схему `Telegram`.
 
+</details>
+
 ## Сервер
 
 Сервер общего визуала лежит в `server/`: это Cloudflare Worker, тесты запускаются через `npm test`. Поставь своё имя в `OWNER_NAME` в `wrangler.jsonc`, а адрес сервера в приложении задаётся в `LocalVisualsHub.swift`.
@@ -137,3 +156,18 @@ enum LarpgramKeys {
 ## Лицензия
 
 GPL-2.0, как у Telegram-iOS. Наши изменения целиком лежат в `larpgram.patch`, а для мака в `larpgram-mac.patch` и `larpgram-mac-core.patch`.
+
+## In English
+
+Larpgram is an unofficial Telegram mod for iPhone and Mac. It lets you draw any Premium, gifts, usernames and balances on your own profile, and friends who have the mod see it the same way. All of it is fake, exists only inside the mod and cannot be sold, withdrawn or spent. The mod is not affiliated with Telegram. Its menus are in Russian.
+
+**Install.** Get the files from [Releases](https://github.com/dolonelinesss/larpgram/releases/latest).
+
+- **iPhone:** open `Larpgram.ipa` in [Sideloadly](https://sideloadly.io) and install it with your Apple ID. With a free Apple ID it has to be installed again every 7 days; your chats stay.
+- **Mac** (Apple silicon, macOS 12 or newer): open `Larpgram-mac.zip`, move Larpgram to Applications and launch it. macOS will block it, so allow it in System Settings → Privacy & Security.
+
+Tap the Chats tab three times quickly to open the menu of the mod.
+
+**Privacy.** Passwords, login codes, your real phone number, contacts and messages are never sent to the server of the mod. After you agree on the first screen, the server gets your username, the look you drew and the gifts and GRAM you send inside the mod. If you link two devices, it also keeps all the settings of the mod, and the owner of the server could technically read them. Your account ID is only compared with the list of bans.
+
+Using an unofficial client is at your own risk. License: GPL-2.0.
